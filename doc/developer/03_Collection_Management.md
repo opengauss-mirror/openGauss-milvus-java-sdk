@@ -1,6 +1,6 @@
 # 集合、Schema 与加载管理
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
+> 准备步骤见 [安装指南](01_Installation.md)。
 
 通过官方 `CreateCollectionReq` 定义与管理集合。创建集合时，SDK 会在同一事务内创建存储表及集合元数据；若请求中附带 `indexParams`，会在基础集合提交后分步创建索引并按条件自动加载。请统一使用 SDK 接口管理集合，勿直接操作底层数据库表或元数据对象。
 
@@ -31,7 +31,7 @@ client.createCollection(CreateCollectionReq.builder()
         .build());
 ```
 
-未传 `indexParams` 时，集合创建后处于未加载状态（`loaded=false`）：可直接写入（`insert`），但读取和检索前需先创建向量索引并调用 `loadCollection`。
+显式传入 `collectionSchema` 且未传 `indexParams` 时，集合创建后处于未加载状态（`loaded=false`）：可直接写入（`insert`），但读取和检索前需先创建向量索引并调用 `loadCollection`。
 
 ### Schema 与参数规则
 
@@ -41,11 +41,11 @@ client.createCollection(CreateCollectionReq.builder()
 | 字段名 | 1..63 个 UTF-8 字节，须以 Unicode 字母开头（不含 `_`）、后续允许 Unicode 字母/数字/`_`，不含 NUL 字符，且不得为 11 个不区分大小写的过滤保留字（`and`/`or`/`not`/`in`/`like`/`is`/`null`/`none`/`true`/`false`/`exists`），Schema 内唯一 |
 | `collectionSchema` | 1..64 个字段，须包含 1 个主键（`Int64` 或 `VarChar`）及 1..4 个向量字段 |
 | `enableDynamicField` | 控制是否允许写入未声明动态键 |
-| `dimension` | 稠密向量（`FloatVector`、`Float16Vector`、`BFloat16Vector`）为 1..16000；`BinaryVector` 为 8..32768 且须为 8 的倍数；`SparseFloatVector` 不声明该参数 |
+| `dimension` | 快速建集合时为 `1..2000`。显式 Schema 中，稠密向量字段（`FloatVector`、`Float16Vector`、`BFloat16Vector`）为 `1..16000`，物理索引另有维度限制。`BinaryVector` 为 8..32768 且须为 8 的倍数；`SparseFloatVector` 不声明该参数 |
 | `maxLength` | 每个 `VarChar` 字段必填，范围为 1..65535（按 UTF-8 字节数校验） |
 | `autoID` | 支持配置在 `Int64` 或 `VarChar` 主键字段上；集合级与字段级设置须一致；`VarChar` AutoID 使用独立序列（`maxLength >= 20` 输出十进制、`< 20` 输出小写 base36），支持整批省略或整批显式传入主键 |
 | `consistencyLevel` | 默认 `BOUNDED`，支持 `STRONG`、`SESSION`、`BOUNDED`、`EVENTUALLY` |
-| `indexParams` | 可选，支持一次附加最多 4 个向量字段的独立索引；若覆盖全部向量字段则自动加载集合 |
+| `indexParams` | 显式指定 `collectionSchema` 时可选，支持一次附加最多 4 个向量字段的独立索引；若覆盖全部向量字段则自动加载集合 |
 
 ## 快速建集合
 
@@ -62,7 +62,9 @@ client.createCollection(CreateCollectionReq.builder()
         .build());
 ```
 
-快速建集合会同步完成建表、登记默认精确索引并自动设为已加载状态，可直接进行写入与查询。
+快速建集合时，SDK 默认提交 `AUTOINDEX`，为默认的 `FloatVector` 字段创建物理 `HNSW` 索引（`M=16`、`efConstruction=128`），并自动加载集合。该索引用于近似最近邻（ANN）检索，支持 `L2`、`IP`、`COSINE` 三种距离指标。
+
+受 `HNSW` 索引限制，快速建集合的 `dimension` 范围为 `1..2000`。例如，SDK 会在建表前拒绝 `dimension=2048` 的请求。如需超过 2000 维（最高 16000 维）的稠密向量或精确扫描，请显式传入 `collectionSchema`，并按[索引与加载状态](#索引与加载状态)中的示例使用 `IndexParam.IndexType.FLAT`。
 
 ## 描述、列表、判断与删除
 
