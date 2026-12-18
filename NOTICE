@@ -1,0 +1,17 @@
+openGauss Milvus Java compatibility SDK
+
+This SDK is licensed under the Mulan Permissive Software License, Version 2
+(MulanPSL-2.0). See LICENSE.
+
+This artifact contains the adapter classes under org.opengauss.milvus.
+It does not shade or bundle Milvus SDK or JDBC driver classes.
+
+Declared Maven dependencies include:
+- io.milvus:milvus-sdk-java:3.0.12 (Apache License, Version 2.0)
+  https://github.com/milvus-io/milvus-sdk-java
+- org.opengauss:opengauss-jdbc:7.0.0-og (BSD-2-Clause)
+  https://gitcode.com/opengauss/openGauss-connector-jdbc
+
+Dependency binaries and their transitive dependencies retain their own
+licenses and notices. Preserve those materials when redistributing them.
+Test-only JUnit and H2 are not runtime dependencies of this artifact.
