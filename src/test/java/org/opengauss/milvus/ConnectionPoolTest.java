@@ -20,6 +20,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import io.milvus.v2.service.vector.request.QueryReq;
+
 import org.junit.Test;
 import org.opengauss.milvus.connection.CursorLease;
 import org.opengauss.milvus.connection.JdbcSession;
@@ -34,6 +36,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -45,6 +48,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
@@ -393,6 +397,97 @@ public class ConnectionPoolTest {
                     cursorInitReachedWhileMainHeld.get());
             assertEquals(Integer.valueOf(7), cursorSession.run(sql -> 7));
         }
+    }
+
+    @Test
+    public void closeFollowsExactFiveStepDrainOrderingGracefully() throws Exception {
+        CountDownLatch inFlightStarted = new CountDownLatch(1);
+        CountDownLatch releaseInFlight = new CountDownLatch(1);
+        List<Connection> allConnections = Collections.synchronizedList(new ArrayList<>());
+        AtomicBoolean blockQueries = new AtomicBoolean(false);
+        DataSource source = blockingQuerySource(
+                ConnectionTest.source("pool_close_5step_graceful"),
+                inFlightStarted, releaseInFlight, allConnections, blockQueries);
+        ExecutorService workers = TestConnections.singleWorker();
+        OpenGaussMilvusClient client = TestConnections.client(source, 5, 1, 4);
+        try {
+            blockQueries.set(true);
+            CompletableFuture<?> inFlight = client.queryAsync(
+                    QueryReq.builder().collectionName("items").limit(1).build());
+            assertTrue(inFlightStarted.await(3, TimeUnit.SECONDS));
+            verifyGracefulFiveStepClose(
+                    client, workers, inFlight, releaseInFlight, allConnections);
+        } finally {
+            releaseInFlight.countDown();
+            client.close();
+            workers.shutdownNow();
+        }
+    }
+
+    private static DataSource blockingQuerySource(
+            DataSource base, CountDownLatch inFlightStarted, CountDownLatch releaseInFlight,
+            List<Connection> allConnections, AtomicBoolean blockQueries) {
+        return TestConnections.interceptDataSource(base, (raw, index) -> {
+            allConnections.add(raw);
+            return TestConnections.interceptConnection(raw, (conn, method, args) -> {
+                if ("prepareStatement".equals(method.getName()) && blockQueries.get()
+                        && !args.isEmpty() && String.valueOf(args.get(0)).contains("pg_class")) {
+                    inFlightStarted.countDown();
+                    try {
+                        releaseInFlight.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return TestConnections.DELEGATE;
+            });
+        });
+    }
+
+    private static void verifyGracefulFiveStepClose(
+            OpenGaussMilvusClient client, ExecutorService workers, CompletableFuture<?> inFlight,
+            CountDownLatch releaseInFlight, List<Connection> allConnections) throws Exception {
+        CompletableFuture<?> queued = client.queryAsync(
+                QueryReq.builder().collectionName("queued_never_runs").limit(1).build());
+        AtomicBoolean allClosedWhenCallbackRan = new AtomicBoolean(false);
+        AtomicReference<Throwable> callbackFailure = new AtomicReference<>();
+        CountDownLatch callbackRan = new CountDownLatch(1);
+        queued.whenComplete((result, error) -> {
+            callbackFailure.set(error);
+            allClosedWhenCallbackRan.set(areAllClosed(allConnections));
+            callbackRan.countDown();
+        });
+        Future<?> closing = workers.submit(client::close);
+        long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (!client.isClosed() && System.nanoTime() < waitDeadline) {
+            Thread.sleep(10L);
+        }
+        assertTrue("Step 1 must stop admission immediately", client.isClosed());
+        assertThrows(OpenGaussMilvusException.class, client::listCollections);
+        assertThrows(ExecutionException.class, () -> client.queryAsync(
+                QueryReq.builder().collectionName("rejected").limit(1).build()).get(2, TimeUnit.SECONDS));
+        assertFalse("Queued future must not complete before Step 4 releases SQL connections", queued.isDone());
+        assertFalse("close() Step 3 must wait for in-flight lease", closing.isDone());
+        releaseInFlight.countDown();
+        closing.get(5, TimeUnit.SECONDS);
+        assertTrue(callbackRan.await(3, TimeUnit.SECONDS));
+        assertTrue("All SQL connections must ALREADY be closed before Step 5 completes queued futures",
+                allClosedWhenCallbackRan.get());
+        assertTrue(callbackFailure.get() instanceof OpenGaussMilvusException);
+        assertEquals("not_started", ((OpenGaussMilvusException) callbackFailure.get()).getCommitOutcome());
+        assertThrows(ExecutionException.class, () -> inFlight.get(3, TimeUnit.SECONDS));
+    }
+
+    private static boolean areAllClosed(List<Connection> connections) {
+        boolean isClosed = !connections.isEmpty();
+        for (Connection conn : connections) {
+            try {
+                isClosed &= conn.isClosed();
+            } catch (SQLException ignored) {
+                isClosed = false;
+            }
+        }
+        return isClosed;
     }
 
     @Test

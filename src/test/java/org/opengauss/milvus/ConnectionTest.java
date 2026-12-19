@@ -53,6 +53,50 @@ public class ConnectionTest {
     }
 
     @Test
+    public void emptyInsertMatchesOfficialNoOpAndStillRejectsClosedClient() throws Exception {
+        OpenGaussMilvusClient client = TestConnections.client(source("empty_insert"));
+        io.milvus.v2.service.vector.request.InsertReq request =
+                io.milvus.v2.service.vector.request.InsertReq.builder()
+                        .collectionName("not_created")
+                        .data(java.util.Collections.emptyList())
+                        .build();
+        try {
+            assertEquals(0, client.insert(request).getInsertCnt());
+            assertTrue(client.insert(request).getPrimaryKeys().isEmpty());
+        } finally {
+            client.close();
+        }
+        try {
+            client.insert(request);
+            fail("closed client must reject empty insert");
+        } catch (OpenGaussMilvusException expected) {
+            assertEquals("not_started", expected.getCommitOutcome());
+        }
+    }
+
+    @Test
+    public void emptyUpsertMatchesOfficialNoOpAndStillRejectsClosedClient() throws Exception {
+        OpenGaussMilvusClient client = TestConnections.client(source("empty_upsert"));
+        io.milvus.v2.service.vector.request.UpsertReq request =
+                io.milvus.v2.service.vector.request.UpsertReq.builder()
+                        .collectionName("not_created")
+                        .data(java.util.Collections.emptyList())
+                        .build();
+        try {
+            assertEquals(0, client.upsert(request).getUpsertCnt());
+            assertTrue(client.upsert(request).getPrimaryKeys().isEmpty());
+        } finally {
+            client.close();
+        }
+        try {
+            client.upsert(request);
+            fail("closed client must reject empty upsert");
+        } catch (OpenGaussMilvusException expected) {
+            assertEquals("not_started", expected.getCommitOutcome());
+        }
+    }
+
+    @Test
     public void closeReleasesOwnedConnectionWithoutClosingDataSource() throws Exception {
         JdbcDataSource source = source("ownership");
         OpenGaussMilvusClient client = TestConnections.client(source);
