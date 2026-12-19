@@ -1,21 +1,19 @@
 # openGauss Milvus 兼容 Java SDK
 
-> **仓库迁入进度**：当前为 PR1（根 Maven 工程骨架、MulanPSL-2.0 开源合规与完整开发者文档）。核心底座与资源管理（PR2）、过滤与读写检索/BM25/混合重排/迭代器（PR3）、实库集成测试与独立示例工程（PR4）将按序合入。
-
 本 SDK 面向需要从 Milvus 生态平滑迁移或直接基于 openGauss 向量能力构建检索应用的 Java 开发者，复用官方 `io.milvus:milvus-sdk-java:3.0.12` 的请求/返回对象与向量类型，通过标准 JDBC 接口对接 openGauss。入口类为 `org.opengauss.milvus.OpenGaussMilvusClient`。
 
 ## 快速安装与验证
 
 环境要求：**Java 8 及以上**、**Maven 3.6.3 及以上**（实际业务运行需已启用向量能力的目标 openGauss 数据库实例）。
 
-当前 PR1 阶段仅交付根目录 Maven 工程骨架、开源合规声明、依赖冒烟单测与完整开发者文档，可直接从仓库根目录执行：
+在仓库根目录执行以下命令，运行测试并将 SDK 安装到本地 Maven 仓库：
 
 ```bash
 mvn -B clean test
 mvn -B clean install
 ```
 
-本地安装完成后即可在应用 `pom.xml` 中声明 `org.opengauss:opengauss-milvus-sdk:0.1.0-SNAPSHOT`（客户端入口 `OpenGaussMilvusClient` 将在 PR2～PR3 迁入，独立示例工程 `examples/` 与实库测试套件将在 PR4 迁入）。更多构建与配置细节请参考 [安装指南](doc/developer/01_Installation.md) 与 [构建与许可说明](doc/developer/16_Build_Release.md)。
+本地安装完成后即可在应用 `pom.xml` 中声明 `org.opengauss:opengauss-milvus-sdk:0.1.0-SNAPSHOT`。更多构建与配置细节请参考 [安装指南](doc/developer/01_Installation.md) 与 [构建与许可说明](doc/developer/16_Build_Release.md)。
 
 ## 文档导航
 

@@ -14,7 +14,7 @@
  */
 
 /**
- * Planned openGauss-backed Java client aligned with {@code io.milvus:milvus-sdk-java:3.0.12}.
- * This initial PR establishes the Maven scaffold; public client APIs land in subsequent PRs (PR2-PR3).
+ * openGauss-backed Java client aligned with {@code io.milvus:milvus-sdk-java:3.0.12}.
+ * Provides the core runtime, schema codecs, and database and collection resource management APIs.
  */
 package org.opengauss.milvus;
