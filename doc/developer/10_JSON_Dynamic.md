@@ -1,7 +1,5 @@
 # JSON、动态字段与部分更新
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 本指南介绍结构化 `JSON` / `ARRAY` 字段、动态字段（`enableDynamicField`）的读写外观差异，以及部分字段更新（`partialUpdate`）和数组元素局部追加/移除操作。字段定义与类型转换细节参见 [Milvus 对象转换规则](12_Milvus_Object_Conversion_Rules.md)，路径过滤语法参见 [JSON、ARRAY 与动态条件](05_Query_Search.md#jsonarray-与动态条件)。
 
 ## JSON、数组与动态字段外观
@@ -41,7 +39,7 @@ UpsertResp result = client.upsert(UpsertReq.builder()
 
 ## 数组元素增量操作（`fieldOps`）
 
-配合 `partialUpdate(true)` 使用官方 `UpsertReq.FieldPartialUpdateOp`，支持对已声明的 `ARRAY` 字段执行增量追加或按值移除元素（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`）：
+配合 `partialUpdate(true)` 使用官方 `UpsertReq.FieldPartialUpdateOp`，支持对已声明的 `ARRAY` 字段执行增量追加或按值移除元素（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java)）：
 
 ```java
 UpsertReq.FieldPartialUpdateOp appendOp = UpsertReq.FieldPartialUpdateOp.builder()

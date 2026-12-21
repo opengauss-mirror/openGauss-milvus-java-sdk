@@ -1,7 +1,5 @@
 # API 兼容范围与迁移说明
 
-> **当前 PR1 阶段说明**：本批 PR 仅交付根目录 Maven 工程骨架与开发者文档，尚未迁入 `OpenGaussMilvusClient` 实现类。本文档列出本 SDK 规划并对齐的公开能力范围，将在 PR2（底座与资源管理）和 PR3（过滤、写入、检索、BM25、混合重排与迭代器）合入后逐步可用。
-
 `org.opengauss.milvus.OpenGaussMilvusClient` 是本 SDK 规划的统一入口，直接复用官方 `io.milvus:milvus-sdk-java:3.0.12` 的请求/返回 DTO、枚举与向量类型，并将全部操作转换为 openGauss JDBC SQL 执行。客户端采用组合模式，不继承 `MilvusClientV2`，也不依赖原生 Milvus gRPC 服务。
 
 ## 迁移变更要点

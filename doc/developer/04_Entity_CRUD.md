@@ -1,12 +1,10 @@
 # 实体写入、更新与删除
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 本指南介绍集合数据的写入（`insert`）、条件与主键删除（`delete`）、集合清空（`truncateCollection`）及完整替换（`upsert`）。部分字段合并与 `ARRAY` 局部操作请参见 [JSON 与动态字段](10_JSON_Dynamic.md)。
 
 ## 插入数据（`insert`）
 
-写入操作不要求集合处于已加载（loaded）状态（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`）：
+写入操作不要求集合处于已加载（loaded）状态（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java)）：
 
 ```java
 long key = 9007199254740993L;
@@ -77,7 +75,7 @@ Object generatedKey = result.getPrimaryKeys().get(0);
 
 ### 删除（`delete`）
 
-支持按主键列表或条件表达式删除实体（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`）：
+支持按主键列表或条件表达式删除实体（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java)）：
 
 ```java
 // 按主键列表删除
@@ -116,7 +114,7 @@ client.truncateCollection(TruncateCollectionReq.builder()
 
 ## 完整实体替换（`upsert`）
 
-`upsert`（默认 `partialUpdate=false`）用于按主键整体插入新实体或覆盖已有实体（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`）：
+`upsert`（默认 `partialUpdate=false`）用于按主键整体插入新实体或覆盖已有实体（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java)）：
 
 ```java
 UpsertResp result = client.upsert(UpsertReq.builder()

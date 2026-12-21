@@ -1,7 +1,5 @@
 # 公开接口与对象契约
 
-> **当前 PR1 阶段说明**：本批 PR 仅交付根目录 Maven 工程骨架与开发者文档，`OpenGaussMilvusClient` 公开方法将在 PR2～PR3 依次迁入。
-
 本 SDK 规划的适配入口为 `org.opengauss.milvus.OpenGaussMilvusClient`，复用官方 `io.milvus:milvus-sdk-java:3.0.12` 的请求/返回 DTO、枚举与向量类型，全部能力通过 openGauss JDBC 执行。
 
 本文档列出所有公开方法、参数默认值边界及返回字段约定。内部辅助子包中的类仅作模块内部使用，不作为稳定扩展 API。

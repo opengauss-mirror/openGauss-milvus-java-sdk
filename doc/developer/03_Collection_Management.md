@@ -8,7 +8,7 @@
 
 下文均为复用已有 `client` 与集合的操作片段，不是独立演示程序；`name` 应使用 [快速开始](01_QuickStart.md#完整接入示例) 的随机临时集合名。组合为完整演示时，基础集合创建成功后须立即进入 `try/finally`，将建索引、加载与读写放入 `try`，在 `finally` 中删除集合；别名示例中的 `items_v1` / `items_v2` 等为已有集合的占位名，临时演示须替换为随机名称并先清理别名再删除集合。
 
-完整建集合、检查与清理示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`：
+完整建集合、检查与清理示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java)：
 
 ```java
 import io.milvus.v2.common.ConsistencyLevel;
@@ -79,7 +79,7 @@ client.createCollection(CreateCollectionReq.builder()
 
 ## 索引与加载状态
 
-以下流程演示了创建集合后的显式建索引、加载、状态查询与释放（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`）：
+以下流程演示了创建集合后的显式建索引、加载、状态查询与释放（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java)）：
 
 ```java
 import io.milvus.v2.common.IndexParam;
@@ -116,7 +116,7 @@ client.flush(io.milvus.v2.service.utility.request.FlushReq.builder()
 
 ## 集合别名与同库重命名
 
-别名与集合名称在同一逻辑库内共用命名空间，可用于平滑切换业务读写指向（示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`）：
+别名与集合名称在同一逻辑库内共用命名空间，可用于平滑切换业务读写指向（示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java)）：
 
 ```java
 client.createAlias(CreateAliasReq.builder().collectionName("items_v1").alias("items").build());
@@ -141,7 +141,7 @@ client.dropAlias(DropAliasReq.builder().alias("items").build());
 
 ## 标量字段演进
 
-支持动态向已有集合新增标量/`JSON`/`ARRAY` 字段、扩展 `VarChar` 长度或删除无外部依赖的普通字段（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`）：
+支持动态向已有集合新增标量/`JSON`/`ARRAY` 字段、扩展 `VarChar` 长度或删除无外部依赖的普通字段（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java)）：
 
 ```java
 client.addCollectionField(AddCollectionFieldReq.builder()
@@ -160,7 +160,7 @@ client.dropCollectionField(DropCollectionFieldReq.builder()
 
 ## BM25函数集合
 
-通过官方 `CreateCollectionReq.Function`（`FunctionType.BM25`）声明文本输入字段与生成稀疏输出字段的函数映射关系（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java`）：
+通过官方 `CreateCollectionReq.Function`（`FunctionType.BM25`）声明文本输入字段与生成稀疏输出字段的函数映射关系（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java)）：
 
 - 仅允许声明 1 个 BM25 函数，对应 1 个非主键 `VarChar` 输入字段（开启 `enableAnalyzer(true)`）和 1 个非空 `SparseFloatVector` 生成输出字段（计入每集合最多 4 个向量字段额度，可同时声明其他稠密向量字段）。
 - 分词器当前支持默认 `standard` 分析器（`analyzerParams` 省略、空或 `{"type":"standard"}`）。
@@ -169,7 +169,7 @@ client.dropCollectionField(DropCollectionFieldReq.builder()
 
 ## 多向量字段和独立索引
 
-单集合显式 Schema 支持声明 **1..4 个** 独立向量字段，各自校验类型与维度；每个向量字段单独建立一个索引，索引名在集合内唯一（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java`）：
+单集合显式 Schema 支持声明 **1..4 个** 独立向量字段，各自校验类型与维度；每个向量字段单独建立一个索引，索引名在集合内唯一（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java)）：
 
 - **索引创建规则**：`CreateCollectionReq.indexParams` 与 `createIndex(CreateIndexReq)` 均支持一次传入 1..4 个不同字段的索引配置。建集合时若索引阶段失败，已创建的基础集合会保留（处于未加载状态），后续可直接调用 `createIndex` 补齐索引并 `loadCollection`。
 - **索引查询与删除**：`listIndexes` 不传 `fieldName` 返回全部索引名；`describeIndex` 支持按 `fieldName` 或 `indexName` 筛选；`dropIndex` 需先释放集合或全部已加载分区，存在多个索引时须明确指定要删除的字段或索引名。
