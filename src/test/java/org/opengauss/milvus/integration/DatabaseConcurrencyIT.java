@@ -334,13 +334,13 @@ public class DatabaseConcurrencyIT {
     private String table(Connection observer, String schema, String collectionName) throws Exception {
         try (PreparedStatement sql =
                 observer.prepareStatement(
-                        "SELECT definition FROM \""
+                        "SELECT physical_name FROM \""
                                 + schema
-                                + "\"._og_milvus_java_collections WHERE collection_name=?")) {
+                                + "\"._og_milvus_collections WHERE name=?")) {
             sql.setString(1, collectionName);
             try (ResultSet rows = sql.executeQuery()) {
                 assertTrue(rows.next());
-                return CollectionDefinition.fromJson(rows.getString(1)).getTableName();
+                return rows.getString(1);
             }
         }
     }

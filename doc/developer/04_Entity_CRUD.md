@@ -68,7 +68,7 @@ Object generatedKey = result.getPrimaryKeys().get(0);
 
 `new WriteOptions("auto", 512, 8 * 1024 * 1024, 256L * 1024 * 1024, 100)`
 
-- **模式选择（`auto` / `off`）**：当启用 `auto` 且批量行数达到阈值（默认 `>= 512` 行）、帧大小在上限以内，且具备临时表/权限条件时，SDK 会在同一事务内使用 `COPY BINARY` 二进制流高效导入（在 openGauss A/PG 双模式下均完整保留空字符串 `""`）；小批量写入或配置 `"off"` 时，自动走分批多行参数化 `INSERT`（每批行数取 `min(500, floor(32767 / 列数))`，通过 `ordinal + ORDER BY` 与 `"__row_id"` 排序严格保持输入行序返回主键）。
+- **模式选择（`auto` / `off`）**：当启用 `auto` 且批量行数达到阈值（默认 `>= 512` 行）、帧大小在上限以内，且具备临时表/权限条件时，SDK 会在同一事务内使用 `COPY BINARY` 二进制流高效导入（在 openGauss A/PG 双模式下均完整保留空字符串 `""`）；小批量写入或配置 `"off"` 时，自动走分批多行参数化 `INSERT`（每批行数取 `min(500, floor(32767 / 列数))`，通过 `ordinal + ORDER BY` 与 `"_og_row_id"` 排序严格保持输入行序返回主键）。
 - **填充因子（`fillfactor`）**：最后一位参数（取值 `50..100`）用于新创建集合底层存储表的页面预留空间比例设置，已建集合保持原有设置不变。
 
 ## 删除数据（`delete`）与清空集合（`truncateCollection`）

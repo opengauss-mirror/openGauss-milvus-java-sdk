@@ -77,7 +77,7 @@ public class DeleteIT {
             sql.execute(
                     "ALTER TABLE \""
                             + InsertIT.physical(name)
-                            + "\" ADD CONSTRAINT reject_retire CHECK (NOT \"__deleted\" OR f100 <>"
+                            + "\" ADD CONSTRAINT reject_retire CHECK (NOT \"_og_deleted\" OR f100 <>"
                             + " 2)");
             OpenGaussMilvusException failure =
                     assertThrows(
@@ -117,10 +117,10 @@ public class DeleteIT {
             sql.execute(
                     "CREATE TABLE protect_truncate(row_id BIGINT REFERENCES \""
                             + table
-                            + "\"(\"__row_id\"))");
+                            + "\"(\"_og_row_id\"))");
             try {
                 sql.execute(
-                        "INSERT INTO protect_truncate SELECT \"__row_id\" FROM \""
+                        "INSERT INTO protect_truncate SELECT \"_og_row_id\" FROM \""
                                 + table
                                 + "\" LIMIT 1");
                 OpenGaussMilvusException failure =

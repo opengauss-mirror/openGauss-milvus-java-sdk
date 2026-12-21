@@ -40,7 +40,7 @@ import java.util.Set;
  * @since 0.1.0
  */
 public final class SearchExecutor {
-    private static final String ORDER = " ORDER BY \"__query\",\"__distance\",\"__row_id\" DESC";
+    private static final String ORDER = " ORDER BY \"__query\",\"__distance\",\"_og_row_id\" DESC";
 
     private final JdbcSession session;
     private final PersistentCatalog catalog;
@@ -225,19 +225,19 @@ public final class SearchExecutor {
                         + plan.options.rangePredicate();
         if (plan.options.group().isPresent()) {
             return "SELECT * FROM (SELECT \"__scored_group\".*,row_number() OVER (PARTITION BY"
-                    + " \"__group\" ORDER BY \"__distance\",\"__row_id\" DESC) AS"
+                    + " \"__group\" ORDER BY \"__distance\",\"_og_row_id\" DESC) AS"
                     + " \"__group_rank\" FROM ("
                     + ranged
                     + ") \"__scored_group\") \"__ranked\" WHERE \"__group_rank\"=1"
-                    + " ORDER BY \"__distance\",\"__row_id\" DESC LIMIT ?";
+                    + " ORDER BY \"__distance\",\"_og_row_id\" DESC LIMIT ?";
         }
         if (plan.index.isPhysical()) {
             return "SELECT * FROM ("
                     + ranged
                     + " ORDER BY \"__distance\" LIMIT ?) \"__ann\""
-                    + " ORDER BY \"__distance\",\"__row_id\" DESC";
+                    + " ORDER BY \"__distance\",\"_og_row_id\" DESC";
         }
-        return ranged + " ORDER BY \"__distance\",\"__row_id\" DESC LIMIT ?";
+        return ranged + " ORDER BY \"__distance\",\"_og_row_id\" DESC LIMIT ?";
     }
 
     private String textCommand(SearchPlan plan) {
@@ -246,11 +246,11 @@ public final class SearchExecutor {
         String source = catalog.table(plan.collection);
         // Keep eligibility correlated so a join rewrite cannot score rows from the corpus B-tree.
         String candidates =
-                "SELECT \"__row_id\" AS \"__match\",\"__text\" <&> ? AS \"__score\" FROM "
+                "SELECT \"_og_row_id\" AS \"__match\",\"_og_text\" <&> ? AS \"__score\" FROM "
                         + corpus
                         + " corpus_row WHERE EXISTS (SELECT 1 FROM "
                         + source
-                        + " eligible WHERE eligible.\"__row_id\"=corpus_row.\"__row_id\" AND ("
+                        + " eligible WHERE eligible.\"_og_row_id\"=corpus_row.\"_og_row_id\" AND ("
                         + RowSelection.visible(plan.collection)
                         + ") AND ("
                         + plan.scope.predicate()
@@ -262,12 +262,12 @@ public final class SearchExecutor {
                 + PersistentCatalog.quote(plan.collection.primary().column())
                 + " AS \"__id\",-candidates.\"__score\" AS \"__distance\""
                 + (fields.isEmpty() ? "" : "," + fields)
-                + ",source.\"__row_id\" AS \"__row_id\" FROM ("
+                + ",source.\"_og_row_id\" AS \"_og_row_id\" FROM ("
                 + candidates
                 + ") candidates JOIN "
                 + source
-                + " source ON source.\"__row_id\"=candidates.\"__match\""
-                + " ORDER BY \"__distance\",\"__row_id\" DESC";
+                + " source ON source.\"_og_row_id\"=candidates.\"__match\""
+                + " ORDER BY \"__distance\",\"_og_row_id\" DESC";
     }
 
     private String eligible(SearchPlan plan, String queryVector) {
@@ -286,13 +286,13 @@ public final class SearchExecutor {
                 + distance(vector, plan.metric, plan.index.isPhysical(), queryVector)
                 + ") AS \"__distance\""
                 + (fields.isEmpty() ? "" : "," + fields)
-                + ",\"__row_id\""
+                + ",\"_og_row_id\""
                 + group
                 + " FROM "
                 + catalog.table(plan.collection)
                 + " WHERE ("
                 + RowSelection.visible(plan.collection)
-                + ") AND ("
+                + ") AND " + vector.searchColumn() + " IS NOT NULL AND ("
                 + plan.scope.predicate()
                 + ") AND ("
                 + plan.filter.sql()
@@ -304,6 +304,10 @@ public final class SearchExecutor {
             boolean isPhysical, String queryVector) {
         String column = PersistentCatalog.quote(field.searchColumn());
         String cast = "::" + field.searchSqlType();
+        if (isPhysical && field.usesHalfExpression()) {
+            column = field.indexExpression();
+            cast = "::pg_catalog.halfvec(" + field.getDimension() + ")";
+        }
         String expression = column + " " + metric.operator() + " " + queryVector + cast;
         if (metric == Metric.JACCARD && !isPhysical) {
             String zero = "repeat('0'," + field.getDimension() + ")" + cast;

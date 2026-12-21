@@ -40,14 +40,20 @@ import java.util.Map;
 public class AnnDefinitionTest {
     @Test
     public void autoIndexPreservesThePublicTypeAndUsesTheDenseBackendDefaults() {
+        CollectionDefinition persisted = collection().withPartitions(true);
         IndexDefinition auto = IndexDefinition.from(
-                request(IndexParam.IndexType.AUTOINDEX, Collections.emptyMap()), collection());
+                request(IndexParam.IndexType.AUTOINDEX, Collections.emptyMap()), persisted);
         assertEquals(IndexParam.IndexType.AUTOINDEX, auto.getIndexType());
         assertTrue(auto.isPhysical());
         assertEquals(Integer.valueOf(16), auto.getParameters().get("M"));
         assertEquals(Integer.valueOf(128), auto.getParameters().get("efConstruction"));
-        CollectionDefinition persisted = collection().withPartitions(true);
         assertTrue(IndexDefinition.decode(auto.encode(), persisted).get().sameConfiguration(auto));
+        String tuned = auto.encode().replace("\"M\":16", "\"M\":48")
+                .replace("\"efConstruction\":128", "\"efConstruction\":96");
+        IndexDefinition restored = IndexDefinition.decode(tuned, persisted).get();
+        assertTrue(restored.sameConfiguration(auto));
+        assertEquals(Integer.valueOf(48), restored.getParameters().get("M"));
+        assertEquals(Integer.valueOf(96), restored.getParameters().get("efConstruction"));
         assertThrows(OpenGaussMilvusException.class,
                 () -> IndexDefinition.from(request(IndexParam.IndexType.AUTOINDEX,
                         Collections.singletonMap("M", 16)), collection()));
@@ -95,6 +101,22 @@ public class AnnDefinitionTest {
     }
 
     @Test
+    public void sharedFieldsAllowLargeBinaryAndNullableHalfVectors() {
+        for (DataType type : new DataType[] {DataType.BinaryVector, DataType.Float16Vector, DataType.BFloat16Vector}) {
+            int dimension = type == DataType.BinaryVector ? 65536 : 8;
+            io.milvus.grpc.FieldSchema wire = io.milvus.grpc.FieldSchema.newBuilder()
+                    .setFieldID(101).setName("embedding").setNullable(true)
+                    .setDataType(io.milvus.grpc.DataType.valueOf(type.name()))
+                    .addTypeParams(io.milvus.grpc.KeyValuePair.newBuilder().setKey("dim")
+                            .setValue(Integer.toString(dimension))).build();
+            FieldDefinition field = new FieldDefinition(wire);
+            assertTrue(field.isNullable());
+            assertEquals(dimension, field.getDimension());
+            assertThrows(OpenGaussMilvusException.class, () -> collectionFor(type, 83886081));
+        }
+    }
+
+    @Test
     public void ordinarySparseBuildRatioIsLogicalValidatedAndPersisted() {
         CollectionDefinition sparse = collectionFor(DataType.SparseFloatVector, null);
         for (IndexParam.IndexType type : new IndexParam.IndexType[] {
@@ -104,19 +126,13 @@ public class AnnDefinitionTest {
             request.setMetricType(IndexParam.MetricType.IP);
             IndexDefinition defaults = IndexDefinition.from(request, sparse);
             assertEquals(0D, defaults.getSparseBuildDropRatio(), 0D);
-            com.google.gson.JsonArray legacy =
-                    com.google.gson.JsonParser.parseString(defaults.encode()).getAsJsonArray();
-            legacy.get(0).getAsJsonObject().remove("sparseBuildDropRatio");
-            assertTrue(IndexDefinition.decode(legacy.toString(), sparse).get().sameConfiguration(defaults));
-            for (double ratio : new double[] {0D, 0.2D, Math.nextDown(1D)}) {
-                request.setExtraParams(Collections.singletonMap("drop_ratio_build", ratio));
-                IndexDefinition index = IndexDefinition.from(request, sparse);
-                assertFalse(index.isPhysical());
-                assertEquals(ratio, index.getSparseBuildDropRatio(), 0D);
-                assertTrue(IndexDefinition.decode(index.encode(), sparse).get().sameConfiguration(index));
-                assertEquals(ratio == 0D, defaults.sameConfiguration(index));
-            }
-            for (Object invalid : new Object[] {-0.1D, 1D, Double.NaN, Double.POSITIVE_INFINITY, true, null}) {
+            assertTrue(IndexDefinition.decode(defaults.encode(), sparse).get().sameConfiguration(defaults));
+            String tiny = defaults.encode().replace("\"drop_ratio_build\":0.0", "\"drop_ratio_build\":1e-500");
+            assertThrows(OpenGaussMilvusException.class, () -> IndexDefinition.decode(tiny, sparse));
+            request.setExtraParams(Collections.singletonMap("drop_ratio_build", 0D));
+            assertTrue(defaults.sameConfiguration(IndexDefinition.from(request, sparse)));
+            for (Object invalid : new Object[] {"1e-500", 0.2D, Math.nextDown(1D), -0.1D, 1D,
+                    Double.NaN, Double.POSITIVE_INFINITY, true, null}) {
                 request.setExtraParams(Collections.singletonMap("drop_ratio_build", invalid));
                 assertThrows(OpenGaussMilvusException.class, () -> IndexDefinition.from(request, sparse));
             }
@@ -126,19 +142,19 @@ public class AnnDefinitionTest {
     }
 
     @Test
-    public void hnswAcceptsConstructionAtMAndDefaultsAtLeastToM() {
+    public void hnswNormalizesExplicitAndDefaultConstructionToTwiceM() {
         Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("M", 48);
         IndexDefinition omitted = IndexDefinition.from(
                 request(IndexParam.IndexType.HNSW, parameters), collection());
-        assertTrue(omitted.getParameters().get("efConstruction") >= 48);
+        assertEquals(Integer.valueOf(96), omitted.getParameters().get("efConstruction"));
         parameters.put("efConstruction", 48);
         IndexDefinition explicit = IndexDefinition.from(
                 request(IndexParam.IndexType.HNSW, parameters), collection());
-        assertEquals(Integer.valueOf(48), explicit.getParameters().get("efConstruction"));
+        assertEquals(Integer.valueOf(96), explicit.getParameters().get("efConstruction"));
         parameters.clear();
         parameters.put("M", 100);
-        assertEquals(Integer.valueOf(100), IndexDefinition.from(
+        assertEquals(Integer.valueOf(200), IndexDefinition.from(
                 request(IndexParam.IndexType.HNSW, parameters), collection())
                 .getParameters().get("efConstruction"));
     }

@@ -203,7 +203,7 @@ public final class IntegrationSupport {
     static void lockCatalogExclusive(Connection blocker) throws SQLException {
         blocker.setAutoCommit(false);
         try (Statement lock = blocker.createStatement()) {
-            lock.execute("LOCK TABLE _og_milvus_java_collections IN ACCESS EXCLUSIVE MODE");
+            lock.execute("LOCK TABLE _og_milvus_collections IN ACCESS EXCLUSIVE MODE");
         }
     }
 

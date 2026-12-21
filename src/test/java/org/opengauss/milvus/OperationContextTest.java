@@ -54,7 +54,7 @@ import javax.sql.DataSource;
  */
 public class OperationContextTest {
     private static final String SECOND_DB = "db_two";
-    private static final String SECOND_SCHEMA = "_og_mj_db_0123456789abcdef0123456789abcdef";
+    private static final String SECOND_SCHEMA = "_og_db_0123456789abcdef0123456789abcdef";
 
     @Test
     public void multiTxOperationSticksToEntryDatabaseAcrossRouterSwitch() throws Exception {

@@ -125,8 +125,8 @@ public class MultiVectorIT {
                 Statement sql = observer.createStatement()) {
             client.createCollection(schema(name));
             String table = InsertIT.physical(name);
-            sql.execute("ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_multi_index"
-                    + " CHECK (collection_name <> 'multi_vector_rollback' OR indexes='[]')");
+            sql.execute("ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_multi_index"
+                    + " CHECK (name <> 'multi_vector_rollback' OR indexes='{}')");
             try {
                 OpenGaussMilvusException failure = assertThrows(OpenGaussMilvusException.class,
                         () -> client.createIndex(SchemaDsl.createIndexReq(name, physicalIndexes())));
@@ -135,12 +135,12 @@ public class MultiVectorIT {
                 try (ResultSet rows = sql.executeQuery(
                         "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid"
                                 + " WHERE i.indrelid='" + table + "'::regclass"
-                                + " AND c.relname LIKE '_og_mj_idx_%'")) {
+                                + " AND c.relname LIKE '_og_idx_%'")) {
                     rows.next();
                     assertEquals(0L, rows.getLong(1));
                 }
             } finally {
-                sql.execute("ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT reject_multi_index");
+                sql.execute("ALTER TABLE _og_milvus_collections DROP CONSTRAINT reject_multi_index");
             }
         }
     }

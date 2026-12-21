@@ -82,7 +82,7 @@ public final class IndexOperations {
      */
     public void createInitial(CollectionDefinition created, long identity, IndexSet requested) {
         session.run(sql -> {
-            catalog.lockNamespaceShared(sql);
+            catalog.lockStructureIfPresent(sql);
             CollectionDefinition collection = catalog.requireCreatedForUpdate(sql, created, identity, true);
             register(sql, collection, requested);
             return null;
@@ -185,7 +185,7 @@ public final class IndexOperations {
                     if (isRefresh) {
                         collection = catalog.requireForRead(sql, name);
                     } else {
-                        catalog.lockNamespaceShared(sql);
+                        catalog.lockStructureIfPresent(sql);
                         collection = created == null
                                 ? catalog.requireForUpdate(sql, name)
                                 : catalog.requireCreatedForUpdate(sql, created, identity, false);

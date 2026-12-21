@@ -38,9 +38,9 @@ import java.util.UUID;
  * @since 0.1.0
  */
 public final class DatabaseCatalog {
-    private static final String NAME = "_og_milvus_java_databases";
-    private static final String MARKER = "openGauss Milvus Java database catalog format 1";
-    private static final String SCHEMA_MARKER = "openGauss Milvus Java logical database format 1";
+    private static final String NAME = "_og_milvus_databases";
+    private static final String MARKER = "og_milvus:v1:catalog:databases";
+    private static final String SCHEMA_MARKER = "og_milvus:v1:database:";
     private static final int REGISTRY_LOCK_KEY = 1330072907;
     private static final PersistentCatalog.DirectorySpec REGISTRY_DIRECTORY =
             new PersistentCatalog.DirectorySpec(
@@ -53,7 +53,7 @@ public final class DatabaseCatalog {
     private final String root;
 
     /**
-     * Captures the physical connection's initial schema as the namespace registry root.
+     * Captures the configured root schema as the namespace registry root.
      *
      * @param session the serialized connection owner
      */
@@ -83,9 +83,13 @@ public final class DatabaseCatalog {
         return validateResolvedSchema(sql, find(sql, database).orElse(""));
     }
 
+    private static String schemaMarker(String physical) {
+        return SCHEMA_MARKER + physical.substring("_og_db_".length());
+    }
+
     private String validateResolvedSchema(SqlContext sql, String physical) throws SQLException {
         Checks.require(
-                physical.matches("_og_mj_db_[a-f0-9]{32}"), "Logical database does not exist");
+                !physical.equals(root) && physical.matches("_og_db_[a-f0-9]{32}"), "Logical database does not exist");
         Optional<String> marker =
                 sql.query(
                         "SELECT obj_description(oid,'pg_namespace') FROM pg_catalog.pg_namespace"
@@ -96,21 +100,21 @@ public final class DatabaseCatalog {
                                         : Optional.empty(),
                         Collections.singletonList(physical));
         Checks.require(
-                marker.isPresent() && SCHEMA_MARKER.equals(marker.get()),
+                marker.isPresent() && schemaMarker(physical).equals(marker.get()),
                 "Logical database ownership does not match");
         return physical;
     }
 
     private Optional<String> find(SqlContext sql, String database) throws SQLException {
         return sql.query(
-                "SELECT schema_name FROM " + directory() + " WHERE database_name=?",
+                "SELECT physical_schema FROM " + directory() + " WHERE name=?",
                 rows -> rows.next() ? Optional.of(rows.getString(1)) : Optional.empty(),
                 Collections.singletonList(database));
     }
 
     private Optional<String> findForUpdate(SqlContext sql, String database) throws SQLException {
         return sql.query(
-                "SELECT schema_name FROM " + directory() + " WHERE database_name=? FOR UPDATE",
+                "SELECT physical_schema FROM " + directory() + " WHERE name=? FOR UPDATE",
                 rows -> rows.next() ? Optional.of(rows.getString(1)) : Optional.empty(),
                 Collections.singletonList(database));
     }
@@ -131,7 +135,7 @@ public final class DatabaseCatalog {
             sql.update(
                     "CREATE TABLE "
                             + directory()
-                            + " (database_name VARCHAR(255) PRIMARY KEY, schema_name VARCHAR(63)"
+                            + " (name TEXT PRIMARY KEY, physical_schema TEXT"
                             + " UNIQUE NOT NULL)");
             sql.update("COMMENT ON TABLE " + directory() + " IS '" + MARKER + "'");
         }
@@ -157,18 +161,19 @@ public final class DatabaseCatalog {
                     Checks.require(
                             !find(sql, request.getDatabaseName()).isPresent(),
                             "Logical database already exists");
-                    String physical = "_og_mj_db_" + UUID.randomUUID().toString().replace("-", "");
+                    String physical = "_og_db_" + UUID.randomUUID().toString().replace("-", "");
+                    new PersistentCatalog(physical).lockNamespaceExclusive(sql);
                     sql.update("CREATE SCHEMA " + PersistentCatalog.quote(physical));
                     sql.update(
                             "COMMENT ON SCHEMA "
                                     + PersistentCatalog.quote(physical)
                                     + " IS '"
-                                    + SCHEMA_MARKER
+                                    + schemaMarker(physical)
                                     + "'");
                     sql.update(
                             "INSERT INTO "
                                     + directory()
-                                    + " (database_name,schema_name) VALUES (?,?)",
+                                    + " (name,physical_schema) VALUES (?,?)",
                             Arrays.asList(request.getDatabaseName(), physical));
                     return Boolean.TRUE;
                 });
@@ -189,9 +194,9 @@ public final class DatabaseCatalog {
                     }
                     List<String> names =
                             sql.query(
-                                    "SELECT database_name FROM "
+                                    "SELECT name FROM "
                                             + directory()
-                                            + " ORDER BY database_name",
+                                            + " ORDER BY name",
                                     rows -> {
                                         List<String> result = new ArrayList<>();
                                         result.add("default");
@@ -230,13 +235,15 @@ public final class DatabaseCatalog {
                 sql -> {
                     lockRegistry(sql);
                     Checks.require(isRegistryPresent(sql), "Logical database does not exist");
-                    String physical = validateResolvedSchema(sql, findForUpdate(sql, database).orElse(""));
+                    String physical = validateResolvedSchema(sql, find(sql, database).orElse(""));
                     PersistentCatalog catalog = new PersistentCatalog(physical);
                     catalog.lockNamespaceExclusive(sql);
+                    Checks.require(physical.equals(findForUpdate(sql, database).orElse("")),
+                            "Database mapping changed");
                     catalog.dropEmptyDirectory(sql);
                     sql.update("DROP SCHEMA " + PersistentCatalog.quote(physical) + " RESTRICT");
                     sql.update(
-                            "DELETE FROM " + directory() + " WHERE database_name=?",
+                            "DELETE FROM " + directory() + " WHERE name=?",
                             Collections.singletonList(database));
                     return Boolean.TRUE;
                 });

@@ -50,21 +50,17 @@ import java.util.Collections;
  */
 public class PartitionIT {
     @Test
-    public void rejectedMigrationRestoresLegacyRowsAndLeavesNoPartitionColumn() throws Exception {
+    public void rejectedPartitionChangeKeepsRowsAndDefaultPartition() throws Exception {
         String name = "partition_migration";
         try (OpenGaussMilvusClient client = IntegrationSupport.client();
                 Connection observer = IntegrationSupport.observer();
                 Statement sql = observer.createStatement()) {
             prepare(client, name);
-            sql.execute("ALTER TABLE " + InsertIT.physical(name) + " DROP COLUMN __partition");
-            sql.execute("UPDATE _og_milvus_java_collections SET definition="
-                    + "jsonb_set(definition::jsonb, '{sql}', (definition::jsonb->'sql') - 'partitions')::text"
-                    + " WHERE collection_name='" + name + "'");
             insert(client, name, null, 1, "before");
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_partition_format"
-                        + " CHECK (collection_name <> 'partition_migration' OR NOT"
-                        + " ((definition::jsonb->'sql') ? 'partitions'))");
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_partition_format"
+                        + " CHECK (name <> 'partition_migration' OR NOT"
+                        + " ((definition::jsonb->'sql'->'partitions') ? 'new_part'))");
             try {
                 OpenGaussMilvusException failed =
                         assertThrows(
@@ -78,12 +74,12 @@ public class PartitionIT {
                 assertEquals("23514", failed.getSqlState());
                 String table = InsertIT.physical(name);
                 assertEquals(
-                        0,
+                        1,
                         scalar(
                                 sql,
                                 "SELECT count(*) FROM pg_attribute WHERE attrelid='"
                                         + table
-                                        + "'::regclass AND attname='__partition' AND NOT"
+                                        + "'::regclass AND attname='_og_partition' AND NOT"
                                         + " attisdropped"));
                 assertEquals(
                         Collections.singletonList("_default"),
@@ -92,7 +88,7 @@ public class PartitionIT {
                 assertEquals("before", title(client, name, null, 1L));
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT"
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT"
                                 + " reject_partition_format");
             }
         }
@@ -108,8 +104,8 @@ public class PartitionIT {
             insert(client, name, "kept", 1, "old");
             insert(client, name, "kept", 1, "latest");
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT retain_partition CHECK"
-                            + " (collection_name <> 'partition_drop_rollback' OR definition LIKE"
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT retain_partition CHECK"
+                            + " (name <> 'partition_drop_rollback' OR definition LIKE"
                             + " '%\"kept\":%')");
             try {
                 OpenGaussMilvusException failed =
@@ -128,12 +124,12 @@ public class PartitionIT {
                                 sql,
                                 "SELECT count(*) FROM \""
                                         + InsertIT.physical(name)
-                                        + "\" WHERE \"__partition\"='kept'"));
+                                        + "\" WHERE \"_og_partition\"='kept'"));
                 load(client, name, "kept");
                 assertEquals("latest", title(client, name, "kept", 1L));
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT retain_partition");
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT retain_partition");
             }
         }
     }
@@ -186,11 +182,11 @@ public class PartitionIT {
             sql.execute(
                     "CREATE TABLE partition_external_ref (row_id BIGINT REFERENCES \""
                             + table
-                            + "\"(\"__row_id\"))");
+                            + "\"(\"_og_row_id\"))");
             sql.execute(
-                    "INSERT INTO partition_external_ref SELECT \"__row_id\" FROM \""
+                    "INSERT INTO partition_external_ref SELECT \"_og_row_id\" FROM \""
                             + table
-                            + "\" WHERE \"__partition\"='kept'");
+                            + "\" WHERE \"_og_partition\"='kept'");
             try {
                 OpenGaussMilvusException failed =
                         assertThrows(

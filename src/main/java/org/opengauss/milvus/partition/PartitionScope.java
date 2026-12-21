@@ -41,7 +41,7 @@ public final class PartitionScope {
             parameters = Collections.emptyList();
         } else {
             predicate =
-                    "\"__partition\" IN ("
+                    "\"_og_partition\" IN ("
                             + String.join(",", Collections.nCopies(names.size(), "?"))
                             + ")";
             parameters = Collections.unmodifiableList(new ArrayList<>(names));

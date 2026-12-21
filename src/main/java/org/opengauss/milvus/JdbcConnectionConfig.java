@@ -55,7 +55,6 @@ public final class JdbcConnectionConfig {
         if (builder.asyncQueueCapacity < 1) {
             throw new IllegalArgumentException("asyncQueueCapacity must be positive");
         }
-        validateRootSchema(builder.rootSchema);
         this.url = builder.url;
         this.user = builder.user;
         this.credentialChars = builder.credentialChars.clone();
@@ -64,7 +63,10 @@ public final class JdbcConnectionConfig {
         this.driverProperties = new Properties();
         this.driverProperties.putAll(builder.driverProperties);
         this.writeOptions = builder.writeOptions;
-        this.rootSchema = builder.rootSchema;
+        validateRootSchema(builder.rootSchema);
+        // JDBC resolves search paths (including quoted identifiers and missing schemas).
+        boolean hasPath = driverProperties.containsKey("currentSchema");
+        this.rootSchema = builder.rootSchema == null && !hasPath ? "milvus" : builder.rootSchema;
         this.maxConnections = builder.maxConnections;
         this.asyncQueueCapacity = builder.asyncQueueCapacity;
     }
@@ -154,7 +156,7 @@ public final class JdbcConnectionConfig {
     }
 
     /**
-     * Returns the explicit root logical database SQL schema name, or null to use current_schema().
+     * Returns the explicit root, null for a driver search path, or milvus by default.
      *
      * @return the configured root schema name or null when omitted
      */
@@ -343,7 +345,7 @@ public final class JdbcConnectionConfig {
         /**
          * Configures an explicit SQL schema for the default logical database and namespace registry.
          *
-         * @param value a valid SQL schema identifier (1..63 UTF-8 bytes), or null to use current_schema()
+         * @param value schema identifier (1..63 UTF-8 bytes), or null to use currentSchema or milvus
          * @return this builder
          */
         public Builder rootSchema(String value) {

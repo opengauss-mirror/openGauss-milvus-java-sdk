@@ -196,7 +196,7 @@ public class Pr2ParityIT {
         AtomicInteger insertStatements = new AtomicInteger();
         AtomicInteger copyStages = new AtomicInteger();
         trace.beforePrepare((connection, sql) -> {
-            if (sql.startsWith("INSERT INTO ") && !sql.contains("_og_milvus_java_")) {
+            if (sql.startsWith("INSERT INTO ") && !sql.contains("_og_milvus_")) {
                 insertStatements.incrementAndGet();
             }
             if (sql.startsWith("CREATE TEMP TABLE _og_mj_copy_")) {
@@ -601,16 +601,20 @@ public class Pr2ParityIT {
                 .build();
         CollectionDefinition legacyDef = CollectionDefinition.fromJson(
                 CatalogDefinitionCodecTest.envelope(legacyProto, true)).withPartitions(true);
-        sql.execute("CREATE TABLE \"" + legacyDef.getTableName()
-                + "\" (\"__row_id\" BIGSERIAL PRIMARY KEY, \"f100\" BIGINT NOT NULL,"
-                + " \"f101\" VARCHAR(16), \"f102\" BIGINT, \"f103\" pg_catalog.vector(2) NOT NULL,"
-                + " \"__deleted\" BOOLEAN NOT NULL DEFAULT FALSE,"
-                + " \"__partition\" VARCHAR(255) NOT NULL DEFAULT '_default')");
+        String table = "_og_data_" + UUID.randomUUID().toString().replace("-", "");
+        sql.execute("CREATE TABLE \"" + table
+                + "\" (\"_og_row_id\" BIGSERIAL PRIMARY KEY, \"f100\" BIGINT NOT NULL,"
+                + " \"f101\" TEXT, \"f102\" BIGINT, \"f103\" pg_catalog.vector(2) NOT NULL,"
+                + " \"_og_deleted\" BOOLEAN NOT NULL DEFAULT FALSE,"
+                + " \"_og_dynamic\" JSONB NOT NULL DEFAULT '{}'::jsonb,"
+                + " \"_og_partition\" TEXT NOT NULL DEFAULT '_default')");
+        sql.execute("COMMENT ON TABLE " + table + " IS 'og_milvus:v1:collection:" + table.substring(9) + "'");
         try (PreparedStatement insertCatalog = observer.prepareStatement(
-                "INSERT INTO _og_milvus_java_collections (collection_name, definition, loaded, indexes)"
-                        + " VALUES (?, ?, false, '[]')")) {
+                "INSERT INTO _og_milvus_collections (name, definition, loaded, indexes,physical_name)"
+                        + " VALUES (?, ?, true, '{}',?)")) {
             insertCatalog.setString(1, legacyName);
             insertCatalog.setString(2, legacyDef.toJson());
+            insertCatalog.setString(3, table);
             insertCatalog.executeUpdate();
         }
         return legacyDef;

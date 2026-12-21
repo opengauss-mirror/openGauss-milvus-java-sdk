@@ -267,7 +267,7 @@ final class JsonPredicate {
             return PersistentCatalog.quote(declared.get().column());
         }
         Checks.require(collection.hasDynamic(), "Unknown declared field");
-        return "(\"__dynamic\" -> " + bind.apply(name) + ")";
+        return "(\"_og_dynamic\" -> " + bind.apply(name) + ")";
     }
 
     private Object pathKey(Object value) {

@@ -78,11 +78,46 @@ public final class VectorCodec {
         return encodeHalfPrecision(field.getType(), bytes);
     }
 
+    private static List<Float> readHalf(ByteBuffer bytes) {
+        List<Float> result = new java.util.ArrayList<>();
+        java.nio.Buffer.class.cast(bytes).rewind();
+        while (bytes.hasRemaining()) {
+            result.add(fromHalf(bytes.getShort()));
+        }
+        return result;
+    }
+
+    private static ByteBuffer writeHalf(List<Float> components) {
+        ByteBuffer bytes = ByteBuffer.allocate(components.size() * 2).order(ByteOrder.LITTLE_ENDIAN);
+        for (float value : components) {
+            bytes.putShort(toHalf(value));
+        }
+        return bytes;
+    }
+
+    static float fromHalf(short bits) {
+        int exponent = (bits >>> 10) & 31;
+        Checks.require(exponent != 31, "Vector components must be finite");
+        int fraction = bits & 1023;
+        float value = exponent == 0 ? Math.scalb((float) fraction, -24)
+                : Math.scalb((float) (1024 + fraction), exponent - 25);
+        return bits < 0 ? -value : value;
+    }
+
+    static short toHalf(float value) {
+        Checks.require(Float.isFinite(value) && Math.abs(value) < 65520F, "FP16 component is out of range");
+        int sign = (Float.floatToRawIntBits(value) >>> 16) & 32768;
+        int exponent = Math.max(-14, Math.getExponent(value));
+        // Scaling by a power of two is exact. Rounding can carry into the next exponent.
+        int significand = (int) Math.rint(Math.scalb(Math.abs((double) value), 10 - exponent));
+        return (short) (sign | (((exponent + 14) << 10) + significand));
+    }
+
     private static String encodeHalfPrecision(DataType type, ByteBuffer bytes) {
         ByteBuffer buffer = bytes.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN);
         List<Float> components =
                 type == DataType.Float16Vector
-                        ? Float16Utils.fp16BufferToVector(buffer)
+                        ? readHalf(buffer)
                         : Float16Utils.bf16BufferToVector(buffer);
         JsonArray result = new JsonArray();
         for (Float component : components) {
@@ -105,7 +140,7 @@ public final class VectorCodec {
             Checks.require(
                     vector instanceof io.milvus.v2.service.vector.request.data.SparseFloatVec,
                     "Sparse fields require SparseFloatVec queries");
-            return SparseCodec.query(vector.getData());
+            return SparseCodec.query(field, vector.getData());
         }
         if (field.getType() == DataType.BinaryVector) {
             Checks.require(
@@ -115,7 +150,7 @@ public final class VectorCodec {
             ByteBuffer data = ByteBuffer.class.cast(vector.getData());
             Checks.require(
                     data.limit() == field.getDimension() / 8, "Binary query dimension mismatch");
-            return BinaryCodec.encodeBits(data);
+            return BinaryCodec.query(data);
         }
         if (vector instanceof FloatVec) {
             return floatQuery(field, vector.getData());
@@ -146,7 +181,7 @@ public final class VectorCodec {
             Checks.require(Float.isFinite(value), "Vector components must be finite");
             float quantized;
             if (field.getType() == DataType.Float16Vector) {
-                quantized = Float16Utils.fp16ToFloat(Float16Utils.floatToFp16(value));
+                quantized = fromHalf(toHalf(value));
             } else if (field.getType() == DataType.BFloat16Vector) {
                 // Native 3.0.2 FloatVec-to-BF16 search truncates the low 16 bits.
                 quantized =
@@ -194,7 +229,7 @@ public final class VectorCodec {
         }
         ByteBuffer encoded =
                 field.getType() == DataType.Float16Vector
-                        ? Float16Utils.f32VectorToFp16Buffer(components)
+                        ? writeHalf(components)
                         : Float16Utils.f32VectorToBf16Buffer(components);
         java.nio.Buffer.class.cast(encoded).rewind();
         return encoded;

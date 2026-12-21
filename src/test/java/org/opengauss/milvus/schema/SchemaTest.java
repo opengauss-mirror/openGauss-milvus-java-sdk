@@ -223,8 +223,8 @@ public class SchemaTest {
         CollectionDefinition legacy =
                 CollectionDefinition.fromRequest(request("legacy", DataType.Int64, false));
         assertEquals(
-                legacy.getTableName(),
-                CollectionDefinition.fromJson(legacy.toJson()).getTableName());
+                legacy.getCollectionId(),
+                CollectionDefinition.fromJson(legacy.toJson()).getCollectionId());
     }
 
     @Test

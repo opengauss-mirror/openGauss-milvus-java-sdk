@@ -42,7 +42,7 @@ final class AnnOptions {
             int connections = integer(input, "M", 16, 2, 100);
             int construction = integer(input, "efConstruction", Math.max(64, connections), connections, 1000);
             result.put("M", connections);
-            result.put("efConstruction", construction);
+            result.put("efConstruction", Math.max(2 * connections, construction));
         } else if (type == IndexParam.IndexType.IVF_FLAT
                 || type == IndexParam.IndexType.BIN_IVF_FLAT) {
             Checks.require(

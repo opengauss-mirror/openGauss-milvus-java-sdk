@@ -43,27 +43,17 @@ public final class PartitionCatalog {
     }
 
     /**
-     * Atomically enables default-partition storage before newer catalog features are published.
+     * Checks the permanent default partition before partition updates.
      *
      * @param sql the current transaction executor
      * @param collection the locked definition
-     * @return the upgraded or existing definition
-     * @throws SQLException if migration fails
+     * @return the current definition
+     * @throws SQLException if the operation fails
      */
     public CollectionDefinition enable(SqlContext sql, CollectionDefinition collection)
             throws SQLException {
-        if (collection.hasPartitionStorage()) {
-            return collection;
-        }
-        CollectionDefinition updated =
-                collection.withPartitions(catalog.loaded(sql, collection.getName()));
-        catalog.lockStorageForDdl(sql, collection);
-        sql.update(
-                "ALTER TABLE "
-                        + catalog.table(collection)
-                        + " ADD COLUMN \"__partition\" VARCHAR(255) NOT NULL DEFAULT '_default'");
-        catalog.replace(sql, updated);
-        return updated;
+        Checks.require(collection.hasPartitionStorage(), "Missing partition registration");
+        return collection;
     }
 
     /**
@@ -104,7 +94,7 @@ public final class PartitionCatalog {
         CollectionDefinition updated = collection.withoutPartition(name);
         catalog.lockRows(sql, collection);
         sql.update(
-                "DELETE FROM " + catalog.table(collection) + " WHERE \"__partition\"=?",
+                "DELETE FROM " + catalog.table(collection) + " WHERE \"_og_partition\"=?",
                 Collections.singletonList(name));
         persist(sql, updated);
         new org.opengauss.milvus.function.Bm25Catalog(catalog).synchronize(sql, updated);
@@ -129,20 +119,11 @@ public final class PartitionCatalog {
         Checks.require(
                 !names.isEmpty() && names.stream().allMatch(collection::hasPartition),
                 "Unknown partition load target");
-        if (collection.hasPartitionStorage()) {
-            persist(sql, collection.withPartitionLoading(names, isLoaded));
-        } else {
-            catalog.loaded(sql, collection.getName(), isLoaded);
-        }
+        persist(sql, collection.withPartitionLoading(names, isLoaded));
     }
 
     private void persist(SqlContext sql, CollectionDefinition collection) throws SQLException {
         catalog.replace(sql, collection);
-        boolean hasLoaded = false;
-        for (String name : collection.partitionNames()) {
-            hasLoaded |= collection.partitionLoaded(name);
-        }
-        catalog.loaded(sql, collection.getName(), hasLoaded);
     }
 
     /**

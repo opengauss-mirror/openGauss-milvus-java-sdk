@@ -203,7 +203,7 @@ public class EntityCodecTest {
     public void binaryQueryReadsSlicedBytesInBitOrder() {
         FieldDefinition binary = field(DataType.BinaryVector, 16, 0);
         ByteBuffer buffer = slicedQueryBytes(new byte[] {99, 0, -127, 99});
-        assertEquals("0000000010000001", VectorCodec.query(binary, new BinaryVec(buffer)));
+        assertEquals("X0081", VectorCodec.query(binary, new BinaryVec(buffer)));
         assertEquals(2, buffer.position());
         assertEquals(2, buffer.limit());
         Buffer.class.cast(buffer).reset();
@@ -215,6 +215,18 @@ public class EntityCodecTest {
         ByteBuffer slice = original.slice().asReadOnlyBuffer().order(ByteOrder.BIG_ENDIAN);
         Buffer.class.cast(slice).position(1).mark().position(2);
         return slice;
+    }
+
+    @Test
+    public void sparseQueryCountsExplicitZerosBeforeCopying() {
+        FieldDefinition sparse = field(DataType.SparseFloatVector, 0, 0);
+        java.util.SortedMap<Long, Float> query = new java.util.TreeMap<>();
+        for (long key = 0; key < SparseCodec.MAX_COORDINATES; key++) {
+            query.put(key, 0F);
+        }
+        assertEquals("{}/1000000000", SparseCodec.query(sparse, query));
+        query.put((long) SparseCodec.MAX_COORDINATES, 0F);
+        org.junit.Assert.assertThrows(OpenGaussMilvusException.class, () -> SparseCodec.query(sparse, query));
     }
 
     @Test

@@ -37,6 +37,19 @@ import java.util.TreeMap;
  */
 public class ArrayAndSparseCodecTest {
     @Test
+    public void explicitZeroCoordinatesAreBounded() {
+        com.google.gson.JsonObject data = new com.google.gson.JsonObject();
+        for (int i = 0; i < SparseCodec.MAX_COORDINATES; i++) {
+            data.addProperty(Integer.toString(i), 0);
+        }
+        String text = SparseCodec.json(sparseField(), data);
+        assertEquals(SparseCodec.MAX_COORDINATES, SparseCodec.decode(sparseField(), text).size());
+        data.addProperty("999999", 0);
+        org.junit.Assert.assertThrows(org.opengauss.milvus.OpenGaussMilvusException.class,
+                () -> SparseCodec.json(sparseField(), data));
+    }
+
+    @Test
     public void arrayJsonKeepsExactInt64ValuesInOrder() {
         String values = "[-9223372036854775808,9007199254740993,9223372036854775807]";
         assertEquals(
@@ -55,6 +68,23 @@ public class ArrayAndSparseCodecTest {
         assertEquals(
                 "{1:-1.25,1000000000:1.0E-10}/1000000000",
                 VectorCodec.query(sparseField(), new SparseFloatVec(values)));
+    }
+
+    @Test
+    public void finiteHalfPrecisionRoundTripsSignedZerosSubnormalsAndExtremes() {
+        for (int bits = 0; bits < 65536; bits++) {
+            if ((bits & 0x7c00) != 0x7c00) {
+                assertEquals((short) bits, VectorCodec.toHalf(VectorCodec.fromHalf((short) bits)));
+            }
+        }
+        assertEquals(0x3c00, VectorCodec.toHalf(1F + Math.scalb(1F, -11)));
+        assertEquals(0x3c02, VectorCodec.toHalf(1F + 3F * Math.scalb(1F, -11)));
+        assertEquals(0, VectorCodec.toHalf(Math.scalb(1F, -25)));
+        assertEquals(65504F, VectorCodec.fromHalf((short) 0x7bff), 0F);
+        org.junit.Assert.assertThrows(org.opengauss.milvus.OpenGaussMilvusException.class,
+                () -> VectorCodec.fromHalf((short) 0xfc00));
+        org.junit.Assert.assertThrows(org.opengauss.milvus.OpenGaussMilvusException.class,
+                () -> VectorCodec.toHalf(Float.NaN));
     }
 
     private static FieldDefinition arrayField(DataType elementType, int length) {

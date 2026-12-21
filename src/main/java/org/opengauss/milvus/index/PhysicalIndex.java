@@ -32,7 +32,7 @@ import java.sql.SQLException;
  * @since 0.1.0
  */
 public final class PhysicalIndex {
-    private static final String MARKER = "opengauss-milvus-java-index:1:";
+
 
     private final PersistentCatalog catalog;
 
@@ -65,7 +65,7 @@ public final class PhysicalIndex {
             return collection;
         }
         FieldDefinition field = collection.field(index.getFieldName());
-        validateDimension(field);
+        validateDimension(field, index.getResolvedIndexType());
         catalog.lockStorageForDdl(sql, collection);
         sql.update(
                 "CREATE INDEX "
@@ -75,7 +75,7 @@ public final class PhysicalIndex {
                         + " USING "
                         + method(index)
                         + " ("
-                        + PersistentCatalog.quote(field.searchColumn())
+                        + (field.usesHalfExpression() ? "(" + field.indexExpression() + ")" : field.indexExpression())
                         + " "
                         + operatorClass(field, index)
                         + ") WITH ("
@@ -85,19 +85,18 @@ public final class PhysicalIndex {
                 "COMMENT ON INDEX "
                         + catalog.relation(index.getPhysicalName())
                         + " IS '"
-                        + MARKER
-                        + index.getPhysicalName()
+                        + index.marker()
                         + "'");
         verify(sql, collection, index);
         return collection;
     }
 
-    static void validateDimension(FieldDefinition field) {
+    static void validateDimension(FieldDefinition field, IndexParam.IndexType algorithm) {
         if (field.getType() == DataType.BinaryVector) {
             Checks.require(
                     field.getDimension() <= 64000,
                     "Physical binary indexes require dimension <= 64000");
-        } else if (field.getType() == DataType.Float16Vector) {
+        } else if (field.getType() == DataType.Float16Vector && algorithm == IndexParam.IndexType.HNSW) {
             Checks.require(
                     field.getDimension() <= 4000,
                     "Physical FP16 indexes require dimension <= 4000");
@@ -116,15 +115,10 @@ public final class PhysicalIndex {
         String prefix =
                 field.getType() == DataType.BinaryVector
                         ? "bit"
-                        : field.getType() == DataType.Float16Vector
+                        : field.usesHalfExpression()
                                 ? "halfvec"
                                 : "vector";
         return prefix + "_" + index.getMetric().name().toLowerCase(java.util.Locale.ROOT) + "_ops";
-    }
-
-    private static int physicalConstruction(IndexDefinition index) {
-        java.util.Map<String, Integer> parameters = index.getParameters();
-        return Math.max(2 * parameters.get("M"), parameters.get("efConstruction"));
     }
 
     private static String options(IndexDefinition index) {
@@ -133,7 +127,7 @@ public final class PhysicalIndex {
             return "m="
                     + parameters.get("M")
                     + ",ef_construction="
-                    + physicalConstruction(index);
+                    + index.getParameters().get("efConstruction");
         }
         return "lists=" + parameters.get("nlist");
     }
@@ -158,7 +152,7 @@ public final class PhysicalIndex {
         FieldDefinition field = collection.field(index.getFieldName());
         String opclass = operatorClass(field, index);
         IndexFacts facts = IndexFacts.forVerification(
-                sql, catalog.table(collection), index.getPhysicalName(), field.searchColumn(), opclass);
+                sql, catalog.table(collection), index.getPhysicalName(), field.indexExpression(), opclass);
         return verify(field, index, opclass, facts);
     }
 
@@ -189,9 +183,9 @@ public final class PhysicalIndex {
             Checks.require(named.isPresent(), "Owned physical index is missing");
             IndexFacts.Entry actual = named.get();
             Checks.require(
-                    (MARKER + index.getPhysicalName()).equals(actual.marker)
+                    index.marker().equals(actual.marker)
                             && method(index).equals(actual.method)
-                            && field.searchColumn().equals(actual.column)
+                            && field.indexExpression().equals(actual.column)
                             && opclass.equals(actual.opclass),
                     "Physical index ownership or definition changed");
             Checks.require(actual.columns == 1 && actual.isValid && actual.isUnconditional,
@@ -199,7 +193,7 @@ public final class PhysicalIndex {
             verifyOptions(actual.options, index);
             identity = actual.oid;
         }
-        Checks.require(!facts.hasCompetitor(field.searchColumn(), opclass, identity),
+        Checks.require(!facts.hasCompetitor(field.indexExpression(), opclass, identity),
                 "An external ANN index competes with the declared execution contract");
         return identity;
     }
@@ -227,7 +221,7 @@ public final class PhysicalIndex {
         java.util.Map<String, Integer> expected = new java.util.LinkedHashMap<>();
         if (index.getResolvedIndexType() == IndexParam.IndexType.HNSW) {
             expected.put("m", index.getParameters().get("M"));
-            expected.put("ef_construction", physicalConstruction(index));
+            expected.put("ef_construction", index.getParameters().get("efConstruction"));
         } else {
             expected.put("lists", index.getParameters().get("nlist"));
         }

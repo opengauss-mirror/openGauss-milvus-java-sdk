@@ -117,7 +117,7 @@ final class PartialUpdater {
                         + scope.predicate()
                         + ") AND "
                         + PersistentCatalog.quote(collection.primary().column())
-                        + "=? ORDER BY \"__row_id\" DESC LIMIT 1",
+                        + "=? ORDER BY \"_og_row_id\" DESC LIMIT 1",
                 result -> {
                     if (!result.next()) {
                         return Optional.empty();

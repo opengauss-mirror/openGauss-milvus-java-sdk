@@ -47,6 +47,13 @@ public class Bm25DefinitionTest {
     }
 
     @Test
+    public void functionDescriptionCannotContainNul() {
+        CreateCollectionReq request = FusionCases.legacyTextSchema("bm25_description");
+        request.getCollectionSchema().getFunctionList().get(0).setDescription("a\0b");
+        assertThrows(OpenGaussMilvusException.class, () -> CollectionDefinition.fromRequest(request));
+    }
+
+    @Test
     public void functionParametersAndDuplicateOutputsAreRejected() {
         CreateCollectionReq request = FusionCases.legacyTextSchema("bm25_params");
         request.getCollectionSchema().getFunctionList().get(0).getParams().put("unknown", "value");

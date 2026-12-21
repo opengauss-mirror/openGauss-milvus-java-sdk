@@ -115,8 +115,8 @@ public class CollectionIT {
             client.createCollection(SchemaTest.request(seed, DataType.Int64, false));
             client.dropCollection(DropCollectionReq.builder().collectionName(seed).build());
             statement.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_create "
-                            + "CHECK (collection_name <> 'rollback_collection')");
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_create "
+                            + "CHECK (name <> 'rollback_collection')");
             long before = tableCount(statement);
             verifyRollback(client, statement);
             assertEquals(before, tableCount(statement));
@@ -139,7 +139,7 @@ public class CollectionIT {
             assertEquals("rolled_back", expected.getCommitOutcome());
         } finally {
             statement.execute(
-                    "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT reject_create");
+                    "ALTER TABLE _og_milvus_collections DROP CONSTRAINT reject_create");
         }
     }
 
@@ -169,12 +169,11 @@ public class CollectionIT {
             String physical;
             try (ResultSet rows =
                     statement.executeQuery(
-                            "SELECT definition FROM _og_milvus_java_collections "
-                                    + "WHERE collection_name='view_dependency'")) {
+                            "SELECT physical_name FROM _og_milvus_collections "
+                                    + "WHERE name='view_dependency'")) {
                 rows.next();
                 physical =
-                        org.opengauss.milvus.schema.CollectionDefinition.fromJson(rows.getString(1))
-                                .getTableName();
+                        rows.getString(1);
             }
             statement.execute("CREATE VIEW dependent_view AS SELECT * FROM \"" + physical + "\"");
             try {
@@ -225,7 +224,7 @@ public class CollectionIT {
             } finally {
                 statement.execute("DROP MATERIALIZED VIEW IF EXISTS dependent_mv");
             }
-            String sequence = physical + "___row_id_seq";
+            String sequence = physical + "__og_row_id_seq";
             statement.execute("CREATE TABLE external_seq_user (x BIGINT DEFAULT nextval('\""
                     + sequence + "\"'::regclass), note TEXT)");
             try {

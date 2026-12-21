@@ -74,7 +74,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 
 | 向量字段类型 | 插入格式（`JsonObject` 值） | 查询请求向量对象 | 投影返回 | 存储精度说明 |
 | --- | --- | --- | --- | --- |
-| `Float16Vector` | 长度为 `dimension * 2` 的小端 IEEE FP16 字节 JSON 数组 | `Float16Vec`（或 `FloatVec`） | 独立 `ByteBuffer` | 按半精度 `halfvec(dimension)` 存储 |
+| `Float16Vector` | 长度为 `dimension * 2` 的小端 IEEE FP16 字节 JSON 数组 | `Float16Vec`（或 `FloatVec`） | 独立 `ByteBuffer` | 解码为 `vector(dimension)`，高维 HNSW 使用 halfvec 表达式 |
 | `BFloat16Vector` | 长度为 `dimension * 2` 的小端 BF16 字节 JSON 数组 | `BFloat16Vec`（或 `FloatVec`） | 独立 `ByteBuffer` | 保留 BF16 量化与动态范围 |
 
 - **构建与解码建议**：写入前请先使用官方 `Float16Utils.f32VectorToFp16Buffer` / `f32VectorToBf16Buffer` 将浮点数组转换为小端字节，再序列化为字节数组；读取返回小端 `ByteBuffer`，如需还原为 `List<Float>` 可调用 `Float16Utils.fp16BufferToVector` / `bf16BufferToVector`（注意上述官方工具会重置 buffer 的 position，如需保留请传入 `buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)`）。
@@ -84,7 +84,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 
 ## 二进制向量
 
-- `BinaryVector` 的 `dimension` 按**比特位数**设置（范围 `8..32768` 且须为 `8` 的倍数）。
+- `BinaryVector` 的 `dimension` 按**比特位数**设置，须为 8 的倍数。Java 创建时范围为 `8..32768`，读取共享集合时支持至 83,886,080 位。物理二进制索引上限为 64,000 位。共享集合中的 FP16 和 BF16 字段可以为空。
 - 插入时需传入长度为 `dimension / 8` 的字节 JSON 数组，每字节按高位到低位展开存储，读取与搜索投影时按原始字节序列还原为独立 `ByteBuffer`（完整保留前导零与符号位）。
 - 搜索时传入 `new BinaryVec(byte[])` 或 `ByteBuffer`。完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)。
 

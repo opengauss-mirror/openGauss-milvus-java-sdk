@@ -107,9 +107,7 @@ public final class CollectionOperations {
                 ", "
                         + PersistentCatalog.quote(field.column())
                         + " "
-                        + (field.isAutoId() && field.getType() == DataType.Int64
-                                ? "BIGSERIAL"
-                                : field.sqlType())
+                        + field.sqlType()
                         + (field.isNullable() ? "" : " NOT NULL");
         if (field.getType() == DataType.SparseFloatVector) {
             return column
@@ -117,7 +115,7 @@ public final class CollectionOperations {
                     + PersistentCatalog.quote(field.searchColumn())
                     + " "
                     + field.searchSqlType()
-                    + " NOT NULL";
+                    + (field.isNullable() ? "" : " NOT NULL");
         }
         return column;
     }
@@ -296,31 +294,30 @@ public final class CollectionOperations {
         StringBuilder ddl =
                 new StringBuilder("CREATE TABLE ")
                         .append(catalog.table(definition))
-                        .append(" (\"__row_id\" BIGSERIAL PRIMARY KEY");
+                        .append(" (\"_og_row_id\" BIGSERIAL PRIMARY KEY");
+        ddl.append(", \"_og_deleted\" BOOLEAN NOT NULL DEFAULT FALSE");
+        ddl.append(", \"_og_partition\" TEXT NOT NULL DEFAULT '_default'");
+        ddl.append(", \"_og_dynamic\" JSONB NOT NULL DEFAULT '{}'::jsonb");
         for (FieldDefinition field : definition.storageFields()) {
             ddl.append(storageColumn(field));
         }
-        ddl.append(", \"__deleted\" BOOLEAN NOT NULL DEFAULT FALSE");
-        if (definition.hasPartitionStorage()) {
-            ddl.append(", \"__partition\" VARCHAR(255) NOT NULL DEFAULT '_default'");
-        }
-        if (definition.hasDynamic()) {
-            ddl.append(", \"__dynamic\" JSONB NOT NULL");
-        }
         sql.update(ddl.append(") WITH (fillfactor=").append(writeOptions.getFillfactor())
                 .append(")").toString());
-        if (hasVarCharAutoId(definition)) {
+        FieldDefinition primary = definition.primary();
+        String key = primary.getType() == DataType.VarChar
+                ? "pg_catalog.md5(" + primary.column() + ")" : primary.column();
+        sql.update("CREATE INDEX " + definition.getTableName() + "_pk_act ON "
+                + catalog.table(definition) + " (" + key + ")");
+        if (primary.isAutoId()) {
             sql.update("CREATE SEQUENCE "
                     + catalog.relation(autoIdSequenceName(definition))
                     + " START 1 OWNED BY "
                     + catalog.table(definition)
                     + "."
                     + PersistentCatalog.quote(definition.primary().column()));
+            sql.update("COMMENT ON SEQUENCE " + catalog.relation(autoIdSequenceName(definition))
+                    + " IS 'og_milvus:v1:auto_id:" + definition.getTableName().substring(9) + "'");
         }
-    }
-
-    private static boolean hasVarCharAutoId(CollectionDefinition definition) {
-        return definition.primary().isAutoId() && definition.primary().getType() == DataType.VarChar;
     }
 
     private static String autoIdSequenceName(CollectionDefinition definition) {

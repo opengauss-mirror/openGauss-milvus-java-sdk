@@ -58,7 +58,7 @@ public final class CollectionDefinition {
         logical = value;
         List<FieldDefinition> parsed = new ArrayList<>();
         for (io.milvus.grpc.FieldSchema field : value.getFieldsList()) {
-            parsed.add(new FieldDefinition(field));
+            parsed.add(new FieldDefinition(field, sql.sparseCapacity.get(Long.toString(field.getFieldID()))));
         }
         fields = Collections.unmodifiableList(parsed);
     }
@@ -117,6 +117,15 @@ public final class CollectionDefinition {
         }
         result.logical = logical.build();
         result.setFields(declared);
+        result.logical = result.logical.toBuilder()
+                .setAutoID(declared.stream().anyMatch(FieldDefinition::isAutoId)).build();
+        for (FieldDefinition field : result.storageFields()) {
+            if (field.getType() == DataType.SparseFloatVector) {
+                result.sql.sparseCapacity.put(Integer.toString(field.getFieldId()), field.sparseCapacity());
+            }
+        }
+        Checks.require(declared.size() <= 64 && declared.stream().filter(FieldDefinition::isVector).count() <= 4,
+                "Schema allows 64 fields and four vector fields");
         if (function != null) {
             result.logical = result.logical.toBuilder().addFunctions(function.bind(result).logical()).build();
         }
@@ -223,23 +232,19 @@ public final class CollectionDefinition {
 
     private void assignStorageIdentity() {
         UUID identity = UUID.randomUUID();
-        sql.tableName = "_og_mj_" + identity.toString().replace("-", "");
-        sql.hasStorageMarker = true;
-        sql.hasVisibility = true;
+        sql.tableName = "_og_data_" + identity.toString().replace("-", "");
+        sql.partitions = new LinkedHashMap<>();
+        sql.partitions.put("_default", false);
         sql.collectionId = identity.getMostSignificantBits() & Long.MAX_VALUE;
     }
 
     private void validate() {
         CatalogDefinitionCodec.validateCollection(logical);
         Checks.name(getName());
-        Checks.require(sql.hasStorageMarker && sql.hasVisibility, "Unsupported collection storage layout");
-        Checks.require(
-                sql.tableName != null && sql.tableName.matches("_og_mj_[a-f0-9]{32}"),
-                "Invalid physical identity");
         Checks.require(sql.consistency != null, "Invalid collection consistency level");
         Checks.require(
-                fields != null && !fields.isEmpty() && fields.size() <= 64,
-                "Schema requires 1..64 fields");
+                fields != null && !fields.isEmpty(),
+                "Schema requires fields");
         Set<String> names = new HashSet<>();
         Set<String> columns = new HashSet<>();
         int primaryCount = 0;
@@ -257,8 +262,12 @@ public final class CollectionDefinition {
         }
         Checks.require(
                 primaryCount == 1
-                        && vectorCount >= 1 && vectorCount <= 4,
-                "Schema requires one primary and 1..4 supported vector fields");
+                        && vectorCount >= 1,
+                "Schema requires one primary and at least one supported vector field");
+        Checks.require(logical.getAutoID() == primary().isAutoId(), "Inconsistent AutoID");
+        Checks.require(sql.sparseCapacity.size() == storageFields().stream()
+                        .filter(field -> field.getType() == DataType.SparseFloatVector).count(),
+                "Invalid sparse capacity map");
         validateFunctions();
         validateEvolution();
         validatePartitions();
@@ -285,16 +294,11 @@ public final class CollectionDefinition {
     }
 
     private void validatePartitions() {
-        if (hasPartitionStorage()) {
-            Checks.require(
-                    sql.partitions != null
-                            && sql.partitions.containsKey("_default")
-                            && sql.partitions.size() <= 1024,
-                    "Invalid partition metadata");
-            for (Map.Entry<String, Boolean> entry : sql.partitions.entrySet()) {
-                Checks.name(entry.getKey());
-                Checks.require(entry.getValue() != null, "Partition load state is required");
-            }
+        Checks.require(sql.partitions != null && sql.partitions.containsKey("_default"),
+                "Invalid partition metadata");
+        for (Map.Entry<String, Boolean> entry : sql.partitions.entrySet()) {
+            Checks.name(entry.getKey());
+            Checks.require(entry.getValue() != null, "Partition load state is required");
         }
     }
 
@@ -306,6 +310,24 @@ public final class CollectionDefinition {
      */
     public static CollectionDefinition fromJson(String value) {
         return CatalogDefinitionCodec.decode(value);
+    }
+
+    /** Decodes a directory row and verifies its physical and logical identities. */
+    public static CollectionDefinition fromCatalog(java.sql.ResultSet rows) throws java.sql.SQLException {
+        CollectionDefinition result = fromJson(rows.getString(1));
+        result.sql.tableName = rows.getString(2);
+        Checks.require(result.sql.tableName.matches("_og_data_[a-f0-9]{32}")
+                        && result.getName().equals(rows.getString(3))
+                        && result.sql.partitions.containsValue(true) == rows.getBoolean(4),
+                "Invalid collection directory identity or load state");
+        return result;
+    }
+
+    /** Returns the same schema with an expanded ordinary sparse field. */
+    public CollectionDefinition expanded(FieldDefinition field) {
+        SqlCollectionMetadata updated = evolved().sql;
+        updated.sparseCapacity.put(Integer.toString(field.getFieldId()), 1000000000);
+        return decoded(logical, updated);
     }
 
     /**
@@ -355,6 +377,7 @@ public final class CollectionDefinition {
         CollectionDefinition result = evolved();
         List<FieldDefinition> updated = new ArrayList<>(fields);
         updated.add(added);
+        Checks.require(updated.size() <= 64, "At most 64 fields may be declared");
         result.setFields(updated);
         result.sql.nextFieldId = identity + 1;
         result.validate();
@@ -418,22 +441,11 @@ public final class CollectionDefinition {
     /**
      * Enables explicit partitions without changing fields, identity or schema revision.
      *
-     * @param isDefaultLoaded the existing legacy default-partition state
+     * @param isDefaultLoaded the default partition load state
      * @return an independent partition-aware definition
      */
     public CollectionDefinition withPartitions(boolean isDefaultLoaded) {
-        if (hasPartitionStorage()) {
-            return copy();
-        }
-        int next = nextIdentity();
-        int revision = getSchemaRevision();
-        CollectionDefinition result = copy();
-        result.sql.nextFieldId = next;
-        result.sql.schemaRevision = revision;
-        result.sql.partitions = new LinkedHashMap<>();
-        result.sql.partitions.put("_default", isDefaultLoaded);
-        result.validate();
-        return result;
+        return withPartitionLoading(Collections.singletonList("_default"), isDefaultLoaded);
     }
 
     /**

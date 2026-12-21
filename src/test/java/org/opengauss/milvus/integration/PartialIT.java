@@ -68,8 +68,8 @@ public class PartialIT {
             original.add("explicit_null", com.google.gson.JsonNull.INSTANCE);
             client.insert(InsertReq.builder().collectionName(name)
                     .data(Collections.singletonList(original)).build());
-            String visible = "SELECT \"__dynamic\"::text FROM \"" + InsertIT.physical(name)
-                    + "\" WHERE f100=2 ORDER BY \"__row_id\" DESC LIMIT 1";
+            String visible = "SELECT \"_og_dynamic\"::text FROM \"" + InsertIT.physical(name)
+                    + "\" WHERE f100=2 ORDER BY \"_og_row_id\" DESC LIMIT 1";
             String before = dynamic(sql, visible);
             client.upsert(request(name, Collections.singletonList(patch(2L, "new"))));
             assertEquals(before, dynamic(sql, visible));

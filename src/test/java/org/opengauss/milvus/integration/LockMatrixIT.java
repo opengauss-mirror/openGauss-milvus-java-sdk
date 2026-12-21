@@ -131,7 +131,7 @@ public class LockMatrixIT {
             String physical = InsertIT.physical(name);
             trace.beforeCommit(connection -> {
                 physicalLocks.set(relationLockModesForTable(connection, physical));
-                catalogLocks.set(relationLockModesForTable(connection, "_og_milvus_java_collections"));
+                catalogLocks.set(relationLockModesForTable(connection, "_og_milvus_collections"));
             });
             client.truncateCollection(TruncateCollectionReq.builder().collectionName(name).build());
             assertTrue("truncateCollection must hold AccessExclusiveLock on physical table: " + physicalLocks.get(),
@@ -161,9 +161,9 @@ public class LockMatrixIT {
 
                 String schema = DatabaseIT.physical(observer, database);
                 assertFalse("Cold reads must not create collection catalog table",
-                        relationExists(observer, schema, "_og_milvus_java_collections"));
+                        relationExists(observer, schema, "_og_milvus_collections"));
                 assertFalse("Cold reads must not create alias catalog table",
-                        relationExists(observer, schema, "_og_milvus_java_aliases"));
+                        relationExists(observer, schema, "_og_milvus_aliases"));
             } finally {
                 client.useDatabase("default");
                 client.dropDatabase(DropDatabaseReq.builder().databaseName(database).build());

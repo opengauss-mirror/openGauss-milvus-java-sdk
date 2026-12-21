@@ -124,7 +124,7 @@ public final class Projection {
             columns.add(PersistentCatalog.quote(field.column()));
         }
         if (hasAllDynamic || !dynamicNames.isEmpty()) {
-            columns.add(PersistentCatalog.quote("__dynamic"));
+            columns.add(PersistentCatalog.quote("_og_dynamic"));
         }
         return String.join(",", columns);
     }
@@ -184,8 +184,8 @@ public final class Projection {
                 // Estimated wire size for paging, not a value size limit.
                 return 4096L;
             case SparseFloatVector:
-                // Up to 16,000 entries, each with a ten-digit coordinate and float text.
-                return 16000L * 64;
+                // Include explicit zeros kept in the logical JSONB column.
+                return SparseCodec.MAX_PROJECTED_BYTES;
             case FloatVector:
             case Float16Vector:
             case BFloat16Vector:

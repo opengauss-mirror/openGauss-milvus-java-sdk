@@ -106,7 +106,8 @@ public final class Bm25Function {
                 .inputFieldNames(Collections.singletonList(value.getInputFieldNames().get(0)))
                 .outputFieldNames(Collections.singletonList(value.getOutputFieldNames().get(0))).build();
         Bm25Function result = fromLogical(io.milvus.v2.utils.SchemaUtils.convertToGrpcFunction(owned)
-                .toBuilder().setId(1000L).build());
+                .toBuilder().setId(0L).build());
+        Checks.require(result.logical.getDescription().length() <= 65535, "BM25 description exceeds its budget");
         result.validateNames();
         return Optional.of(result);
     }
@@ -116,10 +117,10 @@ public final class Bm25Function {
         Checks.fieldReference(getInputName());
         Checks.fieldReference(getOutputName());
         Checks.require(
-                !getInputName().equals(getOutputName()) && logical.getId() == 1000L, "Invalid BM25 function identity");
+                !getInputName().equals(getOutputName()) && logical.getId() >= 0L, "Invalid BM25 function identity");
         Checks.require(
-                logical.getDescription() != null && logical.getDescription().length() <= 65535,
-                "BM25 description exceeds its budget");
+                logical.getDescription().indexOf(0) < 0,
+                "Invalid BM25 description");
     }
 
     /**
