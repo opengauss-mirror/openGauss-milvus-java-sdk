@@ -1,12 +1,10 @@
 # 向量搜索
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 `OpenGaussMilvusClient.search(SearchReq)` 支持官方 `FloatVec`、`Float16Vec`、`BFloat16Vec`、`BinaryVec`、`SparseFloatVec` 以及文本检索 `EmbeddedText`，返回官方 `SearchResp`。同时支持精确距离检索（`FLAT`/`BIN_FLAT`/`SPARSE_EXACT`）、物理 ANN 索引（`HNSW`/`IVF_FLAT`/`BIN_IVF_FLAT`）及原生 `BM25` 文本搜索。
 
 ## 基本搜索示例
 
-完整创建集合、建索引、插入并覆盖 `L2`/`IP`/`COSINE` 检索的示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`：
+完整创建集合、建索引、插入并覆盖 `L2`/`IP`/`COSINE` 检索的示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)：
 
 ```java
 SearchResp result = client.search(SearchReq.builder()
@@ -54,19 +52,19 @@ List<SearchResp.SearchResult> hits = result.getSearchResults().get(0);
 
 ## FP16与BF16查询
 
-对于 `DataType.Float16Vector` 与 `DataType.BFloat16Vector` 字段，写入与返还规则见 [低精度向量](12_Milvus_Object_Conversion_Rules.md#低精度向量)，完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`。
+对于 `DataType.Float16Vector` 与 `DataType.BFloat16Vector` 字段，写入与返还规则见 [低精度向量](12_Milvus_Object_Conversion_Rules.md#低精度向量)，完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)。
 
 - **专用向量查询**：支持使用 `new Float16Vec(List<Float>)` 或 `new BFloat16Vec(List<Float>)`（导入自 `io.milvus.v2.service.vector.request.data`）。
 - **使用 `FloatVec` 查询**：同样支持直接传入 `FloatVec` 查询 `Float16Vector` 或 `BFloat16Vector` 字段。需注意使用 `FloatVec` 查询 `BFloat16Vector` 时按截断低 16 位方式量化，而 `BFloat16Vec(List<Float>)` 按舍入规则量化；如需严格一致的量化行为建议统一使用专用类型。
 
 ## 二进制与稀疏向量检索
 
-- **二进制向量（`BinaryVector`）**：支持 `IndexType.BIN_FLAT`（精确距离）与 `MetricType.HAMMING` / `JACCARD`，查询传入 `new BinaryVec(byte[])` 或 `ByteBuffer`。对于全零向量之间的 `JACCARD` 查询，SDK 会按 `0` 处理；物理索引支持及全零限制见下节（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`）。
-- **稀疏向量（`SparseFloatVector`）**：支持 `SPARSE_INVERTED_INDEX`、`SPARSE_WAND`、`AUTOINDEX` 配合 `IP` 走精确稀疏内积检索（内部 execution 标记 `SPARSE_EXACT`）。查询传入 `new SparseFloatVec(SortedMap<Long, Float>)`，支持 `0..16000` 条目、0 基坐标 `0..999,999,999` 与有限浮点权重（`drop_ratio_search` 可省略或传 `0`；完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`）。
+- **二进制向量（`BinaryVector`）**：支持 `IndexType.BIN_FLAT`（精确距离）与 `MetricType.HAMMING` / `JACCARD`，查询传入 `new BinaryVec(byte[])` 或 `ByteBuffer`。对于全零向量之间的 `JACCARD` 查询，SDK 会按 `0` 处理；物理索引支持及全零限制见下节（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)）。
+- **稀疏向量（`SparseFloatVector`）**：支持 `SPARSE_INVERTED_INDEX`、`SPARSE_WAND`、`AUTOINDEX` 配合 `IP` 走精确稀疏内积检索（内部 execution 标记 `SPARSE_EXACT`）。查询传入 `new SparseFloatVec(SortedMap<Long, Float>)`，支持 `0..16000` 条目、0 基坐标 `0..999,999,999` 与有限浮点权重（`drop_ratio_search` 可省略或传 `0`；完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)）。
 
 ## 物理HNSW与IVF索引
 
-调用 `createIndex` 创建物理索引时，SDK 按下表映射创建对应的数据库索引结构；使用 `AUTOINDEX` 时，稠密向量自动创建 `HNSW`（`M=16`, `efConstruction=128`），二进制向量自动创建 `BIN_IVF_FLAT`（`HAMMING`, `nlist=100`），普通稀疏向量走精确内积检索，`BM25` 字段创建文本索引（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`）：
+调用 `createIndex` 创建物理索引时，SDK 按下表映射创建对应的数据库索引结构；使用 `AUTOINDEX` 时，稠密向量自动创建 `HNSW`（`M=16`, `efConstruction=128`），二进制向量自动创建 `BIN_IVF_FLAT`（`HAMMING`, `nlist=100`），普通稀疏向量走精确内积检索，`BM25` 字段创建文本索引（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCollection.java)）：
 
 | 向量字段类型 | 支持 `IndexType` | 支持 `MetricType` | 约束说明 |
 | --- | --- | --- | --- |
@@ -107,7 +105,7 @@ client.createIndex(CreateIndexReq.builder()
 
 ## 范围、分组、舍入与搜索调参
 
-完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`：
+完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)：
 
 ```java
 Map<String, Object> range = new LinkedHashMap<>();
@@ -136,7 +134,7 @@ SearchResp result = client.search(SearchReq.builder()
 
 ## 有限V2搜索迭代器
 
-`searchIteratorV2(SearchIteratorReqV2)` 返回实现 `AutoCloseable` 的 `org.opengauss.milvus.iterator.OpenGaussSearchIterator`（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`）：
+`searchIteratorV2(SearchIteratorReqV2)` 返回实现 `AutoCloseable` 的 `org.opengauss.milvus.iterator.OpenGaussSearchIterator`（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)）：
 
 ```java
 try (OpenGaussSearchIterator iterator = client.searchIteratorV2(SearchIteratorReqV2.builder()
@@ -158,7 +156,7 @@ try (OpenGaussSearchIterator iterator = client.searchIteratorV2(SearchIteratorRe
 
 ## BM25文本搜索
 
-集合需先通过 `FunctionType.BM25` 定义文本字段与生成稀疏输出字段映射，并为输出字段创建 `SPARSE_INVERTED_INDEX` 或 `AUTOINDEX`（`metricType = BM25`），详见 [BM25 函数集合](03_Collection_Management.md#bm25函数集合) 与 `examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java`：
+集合需先通过 `FunctionType.BM25` 定义文本字段与生成稀疏输出字段映射，并为输出字段创建 `SPARSE_INVERTED_INDEX` 或 `AUTOINDEX`（`metricType = BM25`），详见 [BM25 函数集合](03_Collection_Management.md#bm25函数集合) 与 [`examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java)：
 
 ```java
 import io.milvus.v2.service.vector.request.data.EmbeddedText;

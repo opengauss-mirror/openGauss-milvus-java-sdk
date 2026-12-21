@@ -17,6 +17,8 @@ mvn -B clean install
 
 ## 文档导航
 
+[Java 示例](examples/README.md)
+
 建议按“快速接入 → 核心操作 → 向量检索与高级能力 → 迁移与参考”的顺序阅读：
 
 | 文档 | 内容说明 |

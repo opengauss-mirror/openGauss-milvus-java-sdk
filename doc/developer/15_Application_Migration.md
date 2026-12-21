@@ -1,7 +1,5 @@
 # 应用迁移指南
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 本 SDK 保留官方 `io.milvus:milvus-sdk-java:3.0.12` 的全部常用请求/返回 DTO 与向量类型，已有 Milvus Java 应用只需替换依赖、客户端类与连接配置，即可将向量能力迁移至 openGauss。
 
 ## 依赖、Import 与连接迁移
@@ -33,7 +31,7 @@ SearchResp response = search.apply(request);
 
 迁移业务代码时，请注意按具体指标解释 `score` 语义：例如 `L2` 为距离越小越相近，而 `IP`、`COSINE` 与 `BM25` 为分值越大越相近。
 
-待 PR4 迁入 `examples/` 工程后，以下对比命令才可运行。届时先按 [安装指南](01_Installation.md#构建并运行公开示例待-pr4-迁入-examples-后启用) 编译示例并注入环境变量。支持双后端运行的对比示例为 `examples/src/main/java/org/opengauss/milvus/example/ExampleMigration.java`，可通过同一套业务方法验证 openGauss 与原生 Milvus 的核心流程：
+先按 [安装指南](01_Installation.md#构建并运行公开示例) 编译示例并注入环境变量。支持双后端运行的对比示例为 [`examples/src/main/java/org/opengauss/milvus/example/ExampleMigration.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleMigration.java)，可通过同一套业务方法验证 openGauss 与原生 Milvus 的核心流程：
 
 ```bash
 cd examples

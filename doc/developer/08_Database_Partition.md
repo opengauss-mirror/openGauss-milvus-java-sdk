@@ -1,14 +1,12 @@
 # 逻辑数据库与分区
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 本指南介绍多租户/多环境隔离所需的逻辑数据库管理（`Database`）、请求级逻辑库覆盖以及单集合内的显式分区与部分加载（`Partition`）。
 
 ## 逻辑数据库管理
 
 逻辑数据库在 openGauss 中映射为 SDK 管理的独立 SQL Schema，物理数据库仍由客户端初始 JDBC URL 决定；切换逻辑库通过 Schema 路由完成，不改变初始 JDBC 物理库。初始连接默认逻辑库为 `default`（对应连接配置指定的初始 Schema）。
 
-完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleDatabasePartition.java`：
+完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleDatabasePartition.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleDatabasePartition.java)：
 
 ```java
 client.createDatabase(CreateDatabaseReq.builder().databaseName("tenant_a").build());
@@ -51,7 +49,7 @@ QueryResp result = client.query(QueryReq.builder()
 
 ## 显式分区与部分加载
 
-每个集合默认永久保留 `_default` 分区，支持创建最多 `1024` 个显式命名分区（单次请求最多传入 `1024` 个分区名），并支持按分区粒度独立加载、释放与读取（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleDatabasePartition.java`）：
+每个集合默认永久保留 `_default` 分区，支持创建最多 `1024` 个显式命名分区（单次请求最多传入 `1024` 个分区名），并支持按分区粒度独立加载、释放与读取（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleDatabasePartition.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleDatabasePartition.java)）：
 
 ```java
 client.createPartition(CreatePartitionReq.builder()

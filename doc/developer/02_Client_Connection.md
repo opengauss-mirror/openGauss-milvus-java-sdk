@@ -1,7 +1,5 @@
 # 客户端连接管理
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 使用 `JdbcConnectionConfig` 创建 `OpenGaussMilvusClient`。客户端默认维护 1..16 条主池物理连接（可通过 `maxConnections` 调整，设为 1 即串行模式），游标与 `ANALYZE` 使用独立二级连接，单事务操作在独立事务内原子提交或回滚；带 `indexParams` 的 `createCollection` 分阶段提交，详见下文事务边界。
 
 ## 通过连接配置创建
@@ -41,7 +39,7 @@ try (OpenGaussMilvusClient client = new OpenGaussMilvusClient(config)) {
 | `driverProperty(name, value)` | 无 | 传递标准驱动属性（如 `currentSchema`、`sslmode`、`sslrootcert`）；禁止通过该项覆盖 `user`、密码或超时字段 |
 
 - **初始 Schema 与物理库**：`driverProperty("currentSchema", schema)` 用于指定物理库下的默认 Schema，不等同于 Milvus 逻辑库切换；如需访问不同的物理数据库，请创建新的客户端实例。
-- **传输层安全协议 安全连接**：建议在生产环境中启用加密传输并校验主机身份，例如配置 `driverProperty("sslmode", "verify-full")` 与 `driverProperty("sslrootcert", rootCertificate)`。完整连接示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleBasic.java`。
+- **传输层安全协议 安全连接**：建议在生产环境中启用加密传输并校验主机身份，例如配置 `driverProperty("sslmode", "verify-full")` 与 `driverProperty("sslrootcert", rootCertificate)`。完整连接示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleBasic.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleBasic.java)。
 
 SDK 使用固定 openGauss JDBC 驱动建立并拥有连接。标准 传输层安全协议 参数及普通驱动选项保持可用；自定义传输工厂、额外列加密、自动重放和多连接负载均衡选项不在支持范围内。
 
@@ -72,7 +70,7 @@ SDK 使用固定 openGauss JDBC 驱动建立并拥有连接。标准 传输层�
 | `unknown` | 当前物理连接将被自动废弃并在下一次请求时尝试重连；请先通过独立查询核对实际数据后再决定补偿或重试 |
 | 异步 `Future` 已取消 | 取消 Future 不代表后台 SQL 已停止；SQL 仍按自身期限执行 |
 
-异常与错误码演示见 `examples/src/main/java/org/opengauss/milvus/example/ExampleBasic.java`。
+异常与错误码演示见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleBasic.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleBasic.java)。
 
 ## 迭代器与混合检索的连接使用
 

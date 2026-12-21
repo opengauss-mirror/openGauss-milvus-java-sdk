@@ -1,10 +1,8 @@
 # 混合检索
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 `OpenGaussMilvusClient.hybridSearch(HybridSearchReq)` 复用官方 `HybridSearchReq`、`AnnSearchReq`、`RRFRanker` / `WeightedRanker` 与 `SearchResp`，支持在同一个集合内联合多路不同字段（包括不同维度的稠密向量、低精度/二进制/稀疏向量以及 `BM25` 文本搜索）在同一事务内召回并进行分数融合排序。
 
-使用前请先按 [多向量字段和独立索引](03_Collection_Management.md#多向量字段和独立索引) 为各检索字段建索引并加载集合。完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java`。
+使用前请先按 [多向量字段和独立索引](03_Collection_Management.md#多向量字段和独立索引) 为各检索字段建索引并加载集合。完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleHybrid.java)。
 
 ## 基本调用示例
 

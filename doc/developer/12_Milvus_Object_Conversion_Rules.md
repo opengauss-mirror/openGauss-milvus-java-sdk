@@ -1,14 +1,12 @@
 # Milvus 对象转换规则
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 本指南说明官方 `io.milvus:milvus-sdk-java:3.0.12` 中的字段定义、标量空值与默认值、结构化类型、动态字段以及五类向量在 openGauss 中的映射与转换规范。
 
 ## 标量类型、可空与默认值
 
 ### 定义示例
 
-完整可运行代码见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`：
+完整可运行代码见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java)：
 
 ```java
 schema.addField(AddFieldReq.builder().fieldName("optional")
@@ -48,7 +46,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 
 ## JSON 与 ARRAY 字段
 
-完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`。
+完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java)。
 
 - **JSON 字段（`DataType.JSON`）**：
   - 写入和读取统一使用 Gson `JsonElement`，保留对象、数组、数字、字符串及布尔类型，并区分 JSON `1` 与 `"1"`；JSON 对象内的 `null` 成员在写入与读取时完整保留。
@@ -62,7 +60,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 
 ## 动态字段
 
-开启 `enableDynamicField`（显式 Schema 调用 `schema.setEnableDynamicField(true)` 或快建设置 `.enableDynamicField(true)`）后，实体中未在 Schema 声明的键将存入动态字段空间（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`）：
+开启 `enableDynamicField`（显式 Schema 调用 `schema.setEnableDynamicField(true)` 或快建设置 `.enableDynamicField(true)`）后，实体中未在 Schema 声明的键将存入动态字段空间（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleCrud.java)）：
 
 - 静态声明字段优先级始终高于动态字段；`Int64` 与 `VarChar` 主键均支持 `autoID=true`：`Int64` AutoID 写入时必须省略主键；`VarChar` AutoID 支持整批省略（由独立序列自动生成）或整批显式传入主键（同批不可混用）。
 - 动态值遵循与 `JSON` 相同的64 KiB序列化大小、有限数值和整数可表示性约束；动态整数读取返回 `Long`，小数返回 `Double`，嵌套结构返回 `JsonElement`。
@@ -80,7 +78,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 | `BFloat16Vector` | 长度为 `dimension * 2` 的小端 BF16 字节 JSON 数组 | `BFloat16Vec`（或 `FloatVec`） | 独立 `ByteBuffer` | 保留 BF16 量化与动态范围 |
 
 - **构建与解码建议**：写入前请先使用官方 `Float16Utils.f32VectorToFp16Buffer` / `f32VectorToBf16Buffer` 将浮点数组转换为小端字节，再序列化为字节数组；读取返回小端 `ByteBuffer`，如需还原为 `List<Float>` 可调用 `Float16Utils.fp16BufferToVector` / `bf16BufferToVector`（注意上述官方工具会重置 buffer 的 position，如需保留请传入 `buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)`）。
-- **检索对象精度差异**：使用 `FloatVec` 查询 `BFloat16Vector` 字段时，按 32 位浮点截断低 16 位方式对齐；而使用 `BFloat16Vec(List<Float>)` 时按官方工具四舍五入量化。需要严格控制量化精度时建议统一使用 `BFloat16Vec`。完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`。
+- **检索对象精度差异**：使用 `FloatVec` 查询 `BFloat16Vector` 字段时，按 32 位浮点截断低 16 位方式对齐；而使用 `BFloat16Vec(List<Float>)` 时按官方工具四舍五入量化。需要严格控制量化精度时建议统一使用 `BFloat16Vec`。完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)。
 
 ---
 
@@ -88,7 +86,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 
 - `BinaryVector` 的 `dimension` 按**比特位数**设置（范围 `8..32768` 且须为 `8` 的倍数）。
 - 插入时需传入长度为 `dimension / 8` 的字节 JSON 数组，每字节按高位到低位展开存储，读取与搜索投影时按原始字节序列还原为独立 `ByteBuffer`（完整保留前导零与符号位）。
-- 搜索时传入 `new BinaryVec(byte[])` 或 `ByteBuffer`。完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`。
+- 搜索时传入 `new BinaryVec(byte[])` 或 `ByteBuffer`。完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)。
 
 ---
 
@@ -96,7 +94,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 
 - **格式与容量限制**：`SparseFloatVector` 在 Schema 中不设置 `dimension`。写入时传入键为 0 基坐标字符串、值为权重的 JSON 对象（例如 `{"0": 1, "2": -2, "7": 0}`）；搜索时传入 `new SparseFloatVec(SortedMap<Long, Float>)`。
 - **边界约束**：每条稀疏向量最多包含 `16,000` 个条目，支持 `0` 基整数坐标范围 `0..999,999,999`，所有权重必须为有限浮点数（允许正负值）。坐标超出上述范围或包含非有限值会在写入前拒绝。
-- **显式零值保留**：SDK 在存储和读取时完整保留输入中的显式零值条目（如上述坐标 `7`）；进行精确 IP 或稀疏检索时，零值项不影响正负内积计算结果。投影读取返回 `SortedMap<Long, Float>`。完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`。
+- **显式零值保留**：SDK 在存储和读取时完整保留输入中的显式零值条目（如上述坐标 `7`）；进行精确 IP 或稀疏检索时，零值项不影响正负内积计算结果。投影读取返回 `SortedMap<Long, Float>`。完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)。
 
 ---
 

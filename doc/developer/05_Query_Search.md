@@ -1,12 +1,10 @@
 # 主键读取、条件查询与统计
 
-> **迁入阶段**：本文客户端能力随 PR2～PR3 迁入后可用；文中 `examples/` 完整示例待 PR4 迁入后可运行。准备步骤见 [安装指南](01_Installation.md)。
-
 本指南介绍基于主键的精确读取（`get`）、条件过滤与投影查询（`query`）、物理版本统计（`count(*)` / `getCollectionStats`）以及查询迭代器（`OpenGaussQueryIterator`）。执行读取或查询前，请确保目标集合或目标分区已处于加载状态。
 
 ## 主键读取（`get`）与基础查询（`query`）
 
-完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java`：
+完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java)：
 
 ```java
 GetResp found = client.get(GetReq.builder()
@@ -60,7 +58,7 @@ GetCollectionStatsResp stats = client.getCollectionStats(
 
 ## 标量过滤与模板
 
-`query` 与 `search` 共用参数化表达式解析器，所有字段名均校验为集合声明或动态字段，字面量与模板参数通过 JDBC 安全绑定（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java`）：
+`query` 与 `search` 共用参数化表达式解析器，所有字段名均校验为集合声明或动态字段，字面量与模板参数通过 JDBC 安全绑定（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java)）：
 
 ```java
 Map<String, Object> values = new HashMap<>();
@@ -91,7 +89,7 @@ QueryResp response = client.query(QueryReq.builder()
 
 ## JSON、ARRAY 与动态条件
 
-`QueryReq` 与 `SearchReq` 均支持结构化路径与数组函数过滤（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java`）：
+`QueryReq` 与 `SearchReq` 均支持结构化路径与数组函数过滤（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java)）：
 
 | 表达式形式 | 说明与行为 |
 | --- | --- |
@@ -108,7 +106,7 @@ QueryResp response = client.query(QueryReq.builder()
 
 ## 查询迭代器
 
-`queryIterator(QueryIteratorReq)` 返回实现 `AutoCloseable` 的 `org.opengauss.milvus.iterator.OpenGaussQueryIterator`，使用官方请求与 `QueryResultsWrapper.RowRecord` 分页遍历结果（完整示例见 `examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java`）：
+`queryIterator(QueryIteratorReq)` 返回实现 `AutoCloseable` 的 `org.opengauss.milvus.iterator.OpenGaussQueryIterator`，使用官方请求与 `QueryResultsWrapper.RowRecord` 分页遍历结果（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleQuery.java)）：
 
 ```java
 import io.milvus.response.QueryResultsWrapper;

@@ -1,7 +1,5 @@
 # 快速开始
 
-> **当前 PR1 阶段说明**：本批 PR 仅交付根目录 Maven 工程骨架（`pom.xml`、`package-info.java`、依赖冒烟单测）和开发者文档。下文的 `OpenGaussMilvusClient` 接入代码将在 PR2～PR3 客户端实现迁入后可编译运行；当前阶段可直接执行 `mvn -B clean test` 与 `mvn -B clean install` 验证骨架。
-
 本指南展示通过 `OpenGaussMilvusClient` 和官方 `3.0.12` 请求/返回对象，在 openGauss 上完成连接建立、集合创建、索引加载、数据写入、主键读取、向量搜索与资源释放的目标同步流程。
 
 开始前请先完成 [安装指南](01_Installation.md) 中的构建步骤，或了解全部支持范围见 [兼容说明](00_API_Compatibility.md)。
@@ -121,7 +119,7 @@ public class QuickStart {
 
 ## 运行仓库内置示例
 
-待 PR4 迁入 `examples/` 工程后，以下命令才可运行。届时先按 [安装指南](01_Installation.md#构建并运行公开示例待-pr4-迁入-examples-后启用) 编译示例并注入环境变量；当前 PR1 尚无该目录。
+先按 [安装指南](01_Installation.md#构建并运行公开示例) 编译示例并注入环境变量。
 
 ```bash
 cd examples

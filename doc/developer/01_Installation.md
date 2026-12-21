@@ -1,7 +1,5 @@
 # 安装与环境准备
 
-> **当前 PR1 阶段说明**：本批 PR 仅交付根目录 Maven 工程骨架、依赖冒烟单测与完整开发者文档，可直接执行 `mvn -B clean test` 与 `mvn -B clean install`；客户端实现随 PR2～PR3 迁入，`examples/` 示例工程随 PR4 迁入。
-
 `openGauss-milvus-java-sdk` 是独立的 Maven 工程，支持在任意已开启向量能力的 openGauss 实例上独立构建与使用。构建过程本身不依赖运行中的数据库。
 
 ## 环境要求
@@ -64,9 +62,9 @@ mvn install:install-file \
 mvn dependency:tree -Dincludes=org.opengauss:opengauss-jdbc
 ```
 
-## 构建并运行公开示例（待 PR4 迁入 `examples/` 后启用）
+## 构建并运行公开示例
 
-待 PR4 迁入 `examples/` 示例工程后，可按以下步骤独立构建并运行示例（当前 PR1 阶段仓库尚不包含 `examples/pom.xml`）：
+按以下步骤独立构建并运行示例：
 
 ```bash
 mvn -f examples/pom.xml clean verify dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
@@ -86,7 +84,7 @@ CP="target/classes:$(cat target/classpath.txt)"
 java -cp "$CP" org.opengauss.milvus.example.ExampleBasic
 ```
 
-在 Windows 环境下请将上述 `CP` 中的冒号 `:` 替换为分号 `;`。所有示例均只操作随机生成的临时集合并在退出时自动清理，全部示例列表与说明请见 示例目录（`examples/README.md`，随 PR4 示例工程迁入）。
+在 Windows 环境下请将上述 `CP` 中的冒号 `:` 替换为分号 `;`。所有示例均只操作随机生成的临时集合并在退出时自动清理，全部示例列表与说明请见 示例目录（[`examples/README.md`](../../examples/README.md)）。
 
 ## 常见问题排查
 
