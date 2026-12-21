@@ -123,6 +123,30 @@ public class TransactionFaultTest {
         }
     }
 
+    @Test
+    public void closingAfterRecoveryFinishesReleasesTheConnection() throws Exception {
+        try (DelayedRecovery fixture = new DelayedRecovery("completed_recovery");
+                OpenGaussMilvusClient client = TestConnections.client(fixture.source(), 5)) {
+            fixture.breakOriginal(client);
+            java.util.concurrent.CompletableFuture<?> pending = client.queryAsync(
+                    io.milvus.v2.service.vector.request.QueryReq.builder()
+                            .collectionName("items").limit(1).build());
+            try {
+                assertTrue(fixture.borrowStarted.await(2, TimeUnit.SECONDS));
+            } finally {
+                fixture.releaseBorrow.countDown();
+            }
+            // Standard Future cancellation cannot end JDBC recovery. Wait for the real
+            // operation to finish (the requested collection does not exist), then close.
+            assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> pending.get(3, TimeUnit.SECONDS));
+            client.close();
+            assertTrue(client.isClosed());
+            assertTrue(fixture.released.await(2, TimeUnit.SECONDS));
+            assertTrue(fixture.late.isClosed());
+        }
+    }
+
     private static final class DelayedRecovery implements AutoCloseable {
         private final Connection first;
         private final Connection late;

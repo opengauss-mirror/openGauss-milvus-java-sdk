@@ -31,6 +31,7 @@ import io.milvus.v2.service.collection.request.LoadCollectionReq;
 import io.milvus.v2.service.collection.request.RefreshLoadReq;
 import io.milvus.v2.service.collection.request.ReleaseCollectionReq;
 import io.milvus.v2.service.collection.request.RenameCollectionReq;
+import io.milvus.v2.service.collection.request.TruncateCollectionReq;
 import io.milvus.v2.service.collection.response.DescribeCollectionResp;
 import io.milvus.v2.service.collection.response.GetCollectionStatsResp;
 import io.milvus.v2.service.collection.response.GetLoadStateResp;
@@ -63,6 +64,21 @@ import io.milvus.v2.service.utility.request.ListAliasesReq;
 import io.milvus.v2.service.utility.response.DescribeAliasResp;
 import io.milvus.v2.service.utility.response.GetServerVersionResp;
 import io.milvus.v2.service.utility.response.ListAliasResp;
+import io.milvus.v2.service.vector.request.DeleteReq;
+import io.milvus.v2.service.vector.request.GetReq;
+import io.milvus.v2.service.vector.request.HybridSearchReq;
+import io.milvus.v2.service.vector.request.InsertReq;
+import io.milvus.v2.service.vector.request.QueryIteratorReq;
+import io.milvus.v2.service.vector.request.QueryReq;
+import io.milvus.v2.service.vector.request.SearchIteratorReqV2;
+import io.milvus.v2.service.vector.request.SearchReq;
+import io.milvus.v2.service.vector.request.UpsertReq;
+import io.milvus.v2.service.vector.response.DeleteResp;
+import io.milvus.v2.service.vector.response.GetResp;
+import io.milvus.v2.service.vector.response.InsertResp;
+import io.milvus.v2.service.vector.response.QueryResp;
+import io.milvus.v2.service.vector.response.SearchResp;
+import io.milvus.v2.service.vector.response.UpsertResp;
 
 import org.opengauss.Driver;
 import org.opengauss.core.BaseConnection;
@@ -78,9 +94,19 @@ import org.opengauss.milvus.database.NamespaceRouter;
 import org.opengauss.milvus.index.IndexInspection;
 import org.opengauss.milvus.index.IndexOperations;
 import org.opengauss.milvus.iterator.IteratorRegistry;
+import org.opengauss.milvus.iterator.OpenGaussQueryIterator;
+import org.opengauss.milvus.iterator.OpenGaussSearchIterator;
 import org.opengauss.milvus.metadata.SparseFieldUpgrade;
 import org.opengauss.milvus.partition.PartitionOperations;
 import org.opengauss.milvus.schema.Checks;
+import org.opengauss.milvus.vector.EntityDeleter;
+import org.opengauss.milvus.vector.EntityUpserter;
+import org.opengauss.milvus.vector.EntityWriter;
+import org.opengauss.milvus.vector.HybridExecutor;
+import org.opengauss.milvus.vector.QueryIteratorFactory;
+import org.opengauss.milvus.vector.QueryReader;
+import org.opengauss.milvus.vector.SearchExecutor;
+import org.opengauss.milvus.vector.SearchIteratorFactory;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -90,7 +116,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * openGauss JDBC client exposing Milvus V2 request and response contracts.
@@ -108,7 +137,15 @@ public final class OpenGaussMilvusClient implements AutoCloseable {
     private final PartitionOperations partitionOps;
     private final IndexOperations indexOps;
     private final IndexInspection indexInspection;
+    private final QueryReader queryReader;
+    private final EntityWriter entityWriter;
+    private final EntityUpserter entityUpserter;
+    private final EntityDeleter entityDeleter;
+    private final SearchExecutor searchExecutor;
+    private final HybridExecutor hybridExecutor;
     private final SparseFieldUpgrade sparseUpgrade;
+    private final QueryIteratorFactory queryIteratorFactory;
+    private final SearchIteratorFactory searchIteratorFactory;
 
     /**
      * Creates a client backed by the supplied openGauss JDBC configuration.
@@ -135,7 +172,15 @@ public final class OpenGaussMilvusClient implements AutoCloseable {
         partitionOps = new PartitionOperations(session);
         indexOps = new IndexOperations(session);
         indexInspection = new IndexInspection(session);
+        queryReader = new QueryReader(session);
+        entityWriter = new EntityWriter(session, validatedOptions);
+        entityUpserter = new EntityUpserter(session, validatedOptions);
+        entityDeleter = new EntityDeleter(session);
+        searchExecutor = new SearchExecutor(session);
+        hybridExecutor = new HybridExecutor(session);
         sparseUpgrade = new SparseFieldUpgrade(session);
+        queryIteratorFactory = new QueryIteratorFactory(session, iterators);
+        searchIteratorFactory = new SearchIteratorFactory(session, iterators, timeout);
     }
 
     /**
@@ -263,6 +308,66 @@ public final class OpenGaussMilvusClient implements AutoCloseable {
     }
 
     /**
+     * Opens a query iterator backed by an independent read-only cursor connection.
+     *
+     * @param request query iterator options
+     * @return closeable query iterator
+     */
+    public OpenGaussQueryIterator queryIterator(QueryIteratorReq request) {
+        return router.call(request.getDatabaseName(), () -> queryIteratorFactory.open(request));
+    }
+
+    /**
+     * Opens a finite bounded search iterator snapshot.
+     *
+     * @param request search iterator options
+     * @return closeable search iterator
+     */
+    public OpenGaussSearchIterator searchIteratorV2(SearchIteratorReqV2 request) {
+        return router.call(request.getDatabaseName(), () -> searchIteratorFactory.open(request));
+    }
+
+    /**
+     * Submits a hybrid search to the bounded concurrent async read executor.
+     *
+     * @param request hybrid search request
+     * @return future of the search response
+     */
+    public CompletableFuture<SearchResp> hybridSearchAsync(HybridSearchReq request) {
+        return submitRead(request, HybridSearchReq::getDatabaseName, () -> hybridExecutor.search(request));
+    }
+
+    /**
+     * Submits a vector or BM25 search to the bounded concurrent async read executor.
+     *
+     * @param request search request
+     * @return future of the search response
+     */
+    public CompletableFuture<SearchResp> searchAsync(SearchReq request) {
+        return submitRead(request, SearchReq::getDatabaseName, () -> searchExecutor.search(request));
+    }
+
+    /**
+     * Submits a filter query to the bounded concurrent async read executor.
+     *
+     * @param request query request
+     * @return future of the query response
+     */
+    public CompletableFuture<QueryResp> queryAsync(QueryReq request) {
+        return submitRead(request, QueryReq::getDatabaseName, () -> queryReader.query(request));
+    }
+
+    /**
+     * Submits a primary-key lookup to the bounded concurrent async read executor.
+     *
+     * @param request get request
+     * @return future of the get response
+     */
+    public CompletableFuture<GetResp> getAsync(GetReq request) {
+        return submitRead(request, GetReq::getDatabaseName, () -> queryReader.get(request));
+    }
+
+    /**
      * Returns the currently selected logical database name.
      *
      * @return active logical database name
@@ -316,6 +421,92 @@ public final class OpenGaussMilvusClient implements AutoCloseable {
      */
     public void dropDatabase(DropDatabaseReq request) {
         router.catalog().drop(request.getDatabaseName());
+    }
+
+    /**
+     * Executes multi-route vector and BM25 hybrid fusion within a single transaction.
+     *
+     * @param request hybrid search request
+     * @return fused search results
+     */
+    public SearchResp hybridSearch(HybridSearchReq request) {
+        Checks.require(request != null, "An official request is required");
+        return router.call(request.getDatabaseName(), () -> hybridExecutor.search(request));
+    }
+
+    /**
+     * Executes vector similarity or BM25 full-text search against openGauss.
+     *
+     * @param request search request
+     * @return search results preserving query group order
+     */
+    public SearchResp search(SearchReq request) {
+        Checks.require(request != null, "An official request is required");
+        return router.call(request.getDatabaseName(), () -> searchExecutor.search(request));
+    }
+
+    /**
+     * Executes a filtered scalar query or count projection.
+     *
+     * @param request query request
+     * @return query results
+     */
+    public QueryResp query(QueryReq request) {
+        Checks.require(request != null, "An official request is required");
+        return router.call(request.getDatabaseName(), () -> queryReader.query(request));
+    }
+
+    /**
+     * Fetches active entity rows by primary keys.
+     *
+     * @param request get request
+     * @return matching rows
+     */
+    public GetResp get(GetReq request) {
+        Checks.require(request != null, "An official request is required");
+        return router.call(request.getDatabaseName(), () -> queryReader.get(request));
+    }
+
+    /**
+     * Inserts validated rows using multi-row batch INSERT or COPY BINARY.
+     *
+     * @param request insert request
+     * @return insert count and input-ordered primary keys
+     */
+    public InsertResp insert(InsertReq request) {
+        return router.call(request.getDatabaseName(), () -> entityWriter.insert(request));
+    }
+
+    /**
+     * Replaces or partially updates entities atomically by primary key.
+     *
+     * @param request upsert request
+     * @return upsert count and persisted primary keys
+     */
+    public UpsertResp upsert(UpsertReq request) {
+        return router.call(request.getDatabaseName(), () -> entityUpserter.upsert(request));
+    }
+
+    /**
+     * Deletes entities matching primary keys or a filter expression.
+     *
+     * @param request delete request
+     * @return deleted entity count
+     */
+    public DeleteResp delete(DeleteReq request) {
+        return router.call(request.getDatabaseName(), () -> entityDeleter.delete(request));
+    }
+
+    /**
+     * Removes all managed rows from a collection while preserving its schema and sequences.
+     *
+     * @param request truncate request
+     */
+    public void truncateCollection(TruncateCollectionReq request) {
+        router.run(request.getDatabaseName(), () -> {
+            requireExactRequest(request, TruncateCollectionReq.class);
+            entityDeleter.truncate(request.getCollectionName());
+        });
     }
 
     /**
@@ -739,6 +930,22 @@ public final class OpenGaussMilvusClient implements AutoCloseable {
     private static void requireExactRequest(Object request, Class<?> expected) {
         Checks.require(request != null && request.getClass() == expected,
                 "Custom request subclasses are unsupported");
+    }
+
+    private <R, T> CompletableFuture<T> submitRead(
+            R request, Function<R, String> database, Supplier<T> execute) {
+        try {
+            Checks.require(request != null, "An official request is required");
+            if (session.isClosed()) {
+                throw OpenGaussMilvusException.closed();
+            }
+            String route = router.snapshot(database.apply(request));
+            return asynchronous.submit(() -> router.call(route, execute));
+        } catch (OpenGaussMilvusException failure) {
+            CompletableFuture<T> result = new CompletableFuture<>();
+            result.completeExceptionally(failure);
+            return result;
+        }
     }
 
     private Optional<OpenGaussMilvusException> closeIterators() {

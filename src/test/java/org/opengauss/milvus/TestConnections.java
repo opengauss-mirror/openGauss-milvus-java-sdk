@@ -401,7 +401,7 @@ public final class TestConnections {
      * @param timeout cursor budget in seconds
      * @return cursor lease backed by the test connection
      */
-    static CursorLease uninitializedCursor(Connection connection, int timeout) {
+    public static CursorLease uninitializedCursor(Connection connection, int timeout) {
         BaseConnection nativeConnection = nativeConnection(connection);
         try {
             Constructor<SqlContext> sqlConstructor = SqlContext.class.getDeclaredConstructor(
