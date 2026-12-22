@@ -66,6 +66,18 @@ public final class IndexDefinition {
         return from(request, collection, null);
     }
 
+    static IndexDefinition forRegistration(IndexParam request, CollectionDefinition collection, IndexDefinition old) {
+        if (old == null || old.indexType != IndexParam.IndexType.AUTOINDEX || !old.isPhysical()
+                || old.isBm25() || request.getIndexType() != old.indexType) {
+            return from(request, collection);
+        }
+        IndexDefinition replay = from(request, collection, old.executionMode);
+        if (request.getExtraParams() != null && !request.getExtraParams().isEmpty()) {
+            Checks.require(old.parameters.equals(replay.parameters), "Incompatible AUTOINDEX build parameters");
+        }
+        return replay;
+    }
+
     private static IndexDefinition from(IndexParam request, CollectionDefinition collection, String storedMode) {
         Checks.require(request != null, "Index parameters are required");
         Checks.require(request != null && request.getClass() == IndexParam.class,

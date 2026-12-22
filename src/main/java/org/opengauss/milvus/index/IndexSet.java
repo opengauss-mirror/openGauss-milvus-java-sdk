@@ -91,12 +91,18 @@ public final class IndexSet {
      */
     public static IndexSet requested(
             List<IndexParam> requests, CollectionDefinition collection) {
+        return requested(requests, collection, null);
+    }
+
+    static IndexSet requested(List<IndexParam> requests, CollectionDefinition collection, IndexSet registered) {
         Checks.require(
                 requests != null && !requests.isEmpty() && requests.size() <= 4,
                 "CreateIndex requires 1..4 per-field definitions");
         List<IndexDefinition> result = new ArrayList<>();
         for (IndexParam request : requests) {
-            result.add(IndexDefinition.from(request, collection));
+            IndexDefinition existing = registered == null || request == null ? null
+                    : registered.select(request.getFieldName(), null).orElse(null);
+            result.add(IndexDefinition.forRegistration(request, collection, existing));
         }
         return new IndexSet(result);
     }

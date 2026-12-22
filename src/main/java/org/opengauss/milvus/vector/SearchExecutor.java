@@ -349,7 +349,7 @@ public final class SearchExecutor {
         List<Object> parameters = new ArrayList<>();
         parameters.add(new com.google.gson.Gson().toJson(vectors));
         parameters.addAll(commonBindings(plan, request));
-        Checks.require(parameters.size() <= 10000, "Search binding budget exceeded");
+        Checks.require(parameters.size() <= EntityWriter.MAX_JDBC_PARAMETERS, "Search binding budget exceeded");
         List<QueryGroup> queries = new ArrayList<>(vectors.size());
         for (int index = 0; index < vectors.size(); index++) {
             queries.add(new QueryGroup(plan));
@@ -465,7 +465,8 @@ public final class SearchExecutor {
             List<Object> parameters = bindings(vector, plan, request);
             batch.sqlLength += statement.length() + 11;
             Checks.require(
-                    batch.sqlLength <= 1048500 && batch.parameters.size() + parameters.size() <= 10000,
+                    batch.sqlLength <= 1048500
+                            && batch.parameters.size() + parameters.size() <= EntityWriter.MAX_JDBC_PARAMETERS,
                     "Search SQL or binding budget exceeded");
             batch.statements.add(statement);
             batch.parameters.addAll(parameters);

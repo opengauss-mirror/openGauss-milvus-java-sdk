@@ -68,7 +68,9 @@ public final class IndexOperations {
                 sql -> {
                     CollectionDefinition collection =
                             catalog.lockSharedAndRequireForUpdate(sql, request.getCollectionName());
-                    register(sql, collection, IndexSet.requested(request.getIndexParams(), collection));
+                    IndexSet registered = IndexSet.decode(catalog.indexes(sql, collection.getName()), collection);
+                    register(sql, collection, IndexSet.requested(request.getIndexParams(), collection, registered),
+                            registered);
                     return null;
                 });
     }
@@ -84,14 +86,14 @@ public final class IndexOperations {
         session.run(sql -> {
             catalog.lockStructureIfPresent(sql);
             CollectionDefinition collection = catalog.requireCreatedForUpdate(sql, created, identity, true);
-            register(sql, collection, requested);
+            IndexSet registered = IndexSet.decode(catalog.indexes(sql, collection.getName()), collection);
+            register(sql, collection, requested, registered);
             return null;
         });
     }
 
-    private void register(SqlContext sql, CollectionDefinition collection, IndexSet requested)
+    private void register(SqlContext sql, CollectionDefinition collection, IndexSet requested, IndexSet registered)
             throws SQLException {
-        IndexSet registered = IndexSet.decode(catalog.indexes(sql, collection.getName()), collection);
         acquireRegistrationLock(sql, collection, requested, registered);
         List<IndexDefinition> combined = registered.all();
         CollectionDefinition updated = collection;

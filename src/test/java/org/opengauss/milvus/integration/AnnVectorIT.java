@@ -50,6 +50,31 @@ import java.util.List;
  */
 public class AnnVectorIT {
     @Test
+    public void physicalAutoReplaysDescribedOptionsOnlyForExistingIndexes() {
+        for (DataType type : Arrays.asList(DataType.FloatVector, DataType.BinaryVector)) {
+            String name = "auto_replay_" + type.name();
+            boolean binary = type == DataType.BinaryVector;
+            try (OpenGaussMilvusClient client = IntegrationSupport.client()) {
+                client.createCollection(schema(name, type));
+                io.milvus.v2.service.index.request.CreateIndexReq request = AnnIT.index(name,
+                        IndexParam.IndexType.AUTOINDEX,
+                        binary ? IndexParam.MetricType.HAMMING : IndexParam.MetricType.L2);
+                IndexParam index = request.getIndexParams().get(0);
+                index.setExtraParams(Collections.emptyMap());
+                client.createIndex(request);
+                index.setExtraParams(new java.util.HashMap<>(client.describeIndex(
+                        io.milvus.v2.service.index.request.DescribeIndexReq.builder().collectionName(name)
+                                .indexName("search_index").build()).getIndexDescByIndexName("search_index")
+                        .getExtraParams()));
+                client.createIndex(request);
+                index.setExtraParams(Collections.singletonMap(binary ? "nlist" : "M", 8));
+                org.junit.Assert.assertThrows(org.opengauss.milvus.OpenGaussMilvusException.class,
+                        () -> client.createIndex(request));
+            }
+        }
+    }
+
+    @Test
     public void lowPrecisionAndBinaryUseTheirActualDatabaseOperatorClasses() throws Exception {
         List<DataType> fields =
                 Arrays.asList(

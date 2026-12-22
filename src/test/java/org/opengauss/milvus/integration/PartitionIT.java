@@ -64,9 +64,15 @@ public class PartitionIT {
             sql.executeUpdate("UPDATE _og_milvus_collections SET definition=replace(definition,"
                     + "'{\"_default\":true}', '" + states + "}') WHERE name='large_partition_catalog'");
             assertEquals(1025, client.listPartitions(ListPartitionsReq.builder().collectionName(name).build()).size());
+            insert(client, name, null, 1, "large");
             client.releaseCollection(ReleaseCollectionReq.builder().collectionName(name).build());
             client.loadCollection(LoadCollectionReq.builder().collectionName(name).build());
             assertTrue(client.getLoadState(GetLoadStateReq.builder().collectionName(name).build()));
+            assertEquals("large", title(client, name, null, 1L));
+            assertEquals(10, client.search(io.milvus.v2.service.vector.request.SearchReq.builder()
+                    .collectionName(name).limit(1).data(Collections.nCopies(10,
+                            new io.milvus.v2.service.vector.request.data.FloatVec(Arrays.asList(1F, 0F))))
+                    .build()).getSearchResults().size());
         }
     }
 

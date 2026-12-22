@@ -108,7 +108,7 @@ public final class QueryIteratorFactory {
                         collection, request.getExpr(), request.getFilterTemplateValues());
         List<Object> parameters = new ArrayList<>(scope.parameters());
         parameters.addAll(filter.parameters());
-        Checks.require(parameters.size() <= 10000, "Iterator binding budget exceeded");
+        Checks.require(parameters.size() + 2 <= EntityWriter.MAX_JDBC_PARAMETERS, "Iterator binding budget exceeded");
         parameters.add(request.getLimit());
         parameters.add(request.getOffset());
         String predicate = RowSelection.visible(collection) + " AND (" + scope.predicate() + ")";

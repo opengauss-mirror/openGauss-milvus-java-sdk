@@ -187,6 +187,12 @@ public class QueryIT {
                                     .ids(Collections.<Object>singletonList(key))
                                     .build());
             assertEquals(key, result.getQueryResults().get(0).getEntity().get("custom_key"));
+            QueryReq boundary = QueryReq.builder().collectionName(name).ids(Collections.nCopies(1000, key))
+                    .filter("custom_key in {keys}")
+                    .filterTemplateValues(Collections.singletonMap("keys", Collections.nCopies(9000, key))).build();
+            assertEquals(1, client.query(boundary).getQueryResults().size());
+            boundary.setIds(Collections.nCopies(1001, key));
+            assertThrows(OpenGaussMilvusException.class, () -> client.query(boundary));
             assertTrue(
                     client.get(
                                     GetReq.builder()
