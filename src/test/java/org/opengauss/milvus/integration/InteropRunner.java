@@ -192,8 +192,9 @@ public final class InteropRunner {
         java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<>();
         parameters.put("M", 48);
         parameters.put("efConstruction", 48);
+        String indexName = String.join("", Collections.nCopies(isText ? 64 : 63, "i"));
         client.createIndex(SchemaDsl.createIndexReq(name,
-                SchemaDsl.hnswIndex("dense", "idx_dense", IndexParam.MetricType.L2, parameters)));
+                SchemaDsl.hnswIndex("dense", indexName, IndexParam.MetricType.L2, parameters)));
         if (isText) {
             client.createIndex(SchemaDsl.createIndexReq(name, SchemaDsl.bm25Index("words", "idx_text", null)));
         }
