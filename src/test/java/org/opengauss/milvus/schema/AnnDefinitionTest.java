@@ -120,6 +120,7 @@ public class AnnDefinitionTest {
     public void ordinarySparseBuildRatioIsLogicalValidatedAndPersisted() {
         CollectionDefinition sparse = collectionFor(DataType.SparseFloatVector, null);
         for (IndexParam.IndexType type : new IndexParam.IndexType[] {
+            IndexParam.IndexType.AUTOINDEX,
             IndexParam.IndexType.SPARSE_INVERTED_INDEX, IndexParam.IndexType.SPARSE_WAND
         }) {
             IndexParam request = request(type, Collections.emptyMap());

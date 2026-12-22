@@ -50,9 +50,10 @@ final class CatalogDefinitionCodec {
                     UNSUPPORTED_LAYOUT);
             String encoded = root.get("logicalSchema").getAsString();
             Checks.require(encoded.length() <= MAX_BYTES, "Collection schema is too large");
-            CollectionSchema logical = CollectionSchema.parseFrom(Base64.getDecoder().decode(encoded));
+            byte[] schemaBytes = Base64.getDecoder().decode(encoded);
+            CollectionSchema logical = CollectionSchema.parseFrom(schemaBytes);
             JsonObject sqlObject = root.getAsJsonObject("sql");
-            Checks.require(encoded.equals(Base64.getEncoder().encodeToString(Base64.getDecoder().decode(encoded))),
+            Checks.require(encoded.equals(Base64.getEncoder().encodeToString(schemaBytes)),
                     UNSUPPORTED_LAYOUT);
             SqlCollectionMetadata sql = parseMetadata(sqlObject);
             return CollectionDefinition.decoded(logical, sql);

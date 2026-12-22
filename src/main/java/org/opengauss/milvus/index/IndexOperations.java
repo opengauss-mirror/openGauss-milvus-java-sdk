@@ -115,7 +115,7 @@ public final class IndexOperations {
                 && !registered.coversVectorFields(collection)
                 && catalog.loaded(sql, collection.getName())) {
             // Older createCollection versions could publish partial load admission.
-            new PartitionCatalog(catalog).load(sql, updated, updated.partitionNames(), false);
+            catalog.replace(sql, updated.withPartitionLoading(updated.partitionNames(), false));
         }
         catalog.indexes(sql, updated.getName(), IndexSet.of(combined, updated).encode());
     }
@@ -199,7 +199,7 @@ public final class IndexOperations {
                     IndexSet.decode(catalog.indexes(sql, collection.getName()), collection)
                             .verifyForLoad(sql, catalog, collection);
                     if (!isRefresh) {
-                        partitions.load(sql, collection, collection.partitionNames(), true);
+                        catalog.replace(sql, collection.withPartitionLoading(collection.partitionNames(), true));
                     }
                     return null;
                 });
@@ -215,8 +215,7 @@ public final class IndexOperations {
                 sql -> {
                     CollectionDefinition collection =
                             catalog.lockSharedAndRequireForUpdate(sql, name);
-                    new org.opengauss.milvus.partition.PartitionCatalog(catalog)
-                            .load(sql, collection, collection.partitionNames(), false);
+                    catalog.replace(sql, collection.withPartitionLoading(collection.partitionNames(), false));
                     return null;
                 });
     }

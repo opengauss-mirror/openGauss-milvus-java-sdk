@@ -110,6 +110,13 @@ public class QueryIT {
             assertEquals(all, client.getAsync(request).get(5, TimeUnit.SECONDS)
                     .getQueryResults().get(0).getEntity());
             assertEquals(1023, request.getPartitionNames().size());
+            List<Object> boundary = Collections.nCopies(10000, exactId);
+            assertEquals(1, client.get(GetReq.builder().collectionName(name).ids(boundary).build())
+                    .getQueryResults().size());
+            assertEquals(1, client.query(QueryReq.builder().collectionName(name).ids(boundary).build())
+                    .getQueryResults().size());
+            assertThrows(OpenGaussMilvusException.class, () -> client.query(QueryReq.builder()
+                    .collectionName(name).ids(Collections.nCopies(10001, exactId)).build()));
             org.junit.Assert.assertNull(request.getOutputFields());
 
             request.setOutputFields(Collections.emptyList());

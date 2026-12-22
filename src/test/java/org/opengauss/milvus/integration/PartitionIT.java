@@ -22,6 +22,7 @@ import static org.junit.Assert.assertTrue;
 
 import io.milvus.v2.common.DataType;
 import io.milvus.v2.service.collection.request.GetLoadStateReq;
+import io.milvus.v2.service.collection.request.LoadCollectionReq;
 import io.milvus.v2.service.collection.request.ReleaseCollectionReq;
 import io.milvus.v2.service.partition.request.CreatePartitionReq;
 import io.milvus.v2.service.partition.request.DropPartitionReq;
@@ -49,6 +50,26 @@ import java.util.Collections;
  * @since 0.1.0
  */
 public class PartitionIT {
+    @Test
+    public void wholeCollectionLoadAcceptsMorePartitionsThanAnExplicitRequest() throws Exception {
+        String name = "large_partition_catalog";
+        try (OpenGaussMilvusClient client = IntegrationSupport.client();
+                Connection observer = IntegrationSupport.observer();
+                Statement sql = observer.createStatement()) {
+            prepare(client, name);
+            StringBuilder states = new StringBuilder("{\"_default\":true");
+            for (int i = 0; i < 1024; i++) {
+                states.append(",\"p").append(i).append("\":true");
+            }
+            sql.executeUpdate("UPDATE _og_milvus_collections SET definition=replace(definition,"
+                    + "'{\"_default\":true}', '" + states + "}') WHERE name='large_partition_catalog'");
+            assertEquals(1025, client.listPartitions(ListPartitionsReq.builder().collectionName(name).build()).size());
+            client.releaseCollection(ReleaseCollectionReq.builder().collectionName(name).build());
+            client.loadCollection(LoadCollectionReq.builder().collectionName(name).build());
+            assertTrue(client.getLoadState(GetLoadStateReq.builder().collectionName(name).build()));
+        }
+    }
+
     @Test
     public void rejectedPartitionChangeKeepsRowsAndDefaultPartition() throws Exception {
         String name = "partition_migration";

@@ -95,7 +95,8 @@ public final class IndexDefinition {
             result.executionMode = "BM25";
         } else {
             Map<String, ?> provided = request.getExtraParams();
-            if (storedMode == null && result.indexType == IndexParam.IndexType.AUTOINDEX) {
+            if (storedMode == null && result.indexType == IndexParam.IndexType.AUTOINDEX
+                    && fieldType != DataType.SparseFloatVector) {
                 Checks.require(
                         provided == null || provided.isEmpty(),
                         "AUTOINDEX selects its own build parameters");
