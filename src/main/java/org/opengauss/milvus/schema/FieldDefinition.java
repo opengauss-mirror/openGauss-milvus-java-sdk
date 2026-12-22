@@ -86,12 +86,7 @@ public final class FieldDefinition {
      */
     public static FieldDefinition from(
             CreateCollectionReq.FieldSchema field, int id, boolean isGenerated) {
-        return fromDeclaration(field, id, isGenerated, true);
-    }
-
-    static FieldDefinition fromDeclaration(CreateCollectionReq.FieldSchema field, int id,
-            boolean isGenerated, boolean isNew) {
-        validateDeclaration(field, isGenerated, isNew);
+        validateDeclaration(field, isGenerated);
         CreateCollectionReq.FieldSchema owned = CreateCollectionReq.FieldSchema.builder()
                 .name(field.getName()).description(field.getDescription() == null ? "" : field.getDescription())
                 .dataType(field.getDataType()).isPrimaryKey(Boolean.TRUE.equals(field.getIsPrimaryKey()))
@@ -125,26 +120,19 @@ public final class FieldDefinition {
         params.forEach((key, value) -> builder.addTypeParams(io.milvus.grpc.KeyValuePair.newBuilder()
                 .setKey(key).setValue(value)));
         FieldDefinition result = new FieldDefinition(builder.build());
-        if (isNew) {
-            result.requireNewFieldName();
-            Checks.require(result.getType() != DataType.BinaryVector || result.getDimension() <= 32768,
-                    "Binary dimension must not exceed 32768 on creation");
-            Checks.require(!result.isVector() || !result.isNullable()
-                            || result.getType() == DataType.BinaryVector
-                            || result.getType() == DataType.SparseFloatVector,
-                    "Only binary and sparse vectors may be declared nullable");
-        }
+        Checks.require(result.getType() != DataType.BinaryVector || result.getDimension() <= 32768,
+                "Binary dimension must not exceed 32768 on creation");
+        Checks.require(!result.isVector() || !result.isNullable()
+                        || result.getType() == DataType.BinaryVector
+                        || result.getType() == DataType.SparseFloatVector,
+                "Only binary and sparse vectors may be declared nullable");
         return result;
     }
 
     private static void validateDeclaration(
-            CreateCollectionReq.FieldSchema field, boolean isGenerated, boolean isNew) {
+            CreateCollectionReq.FieldSchema field, boolean isGenerated) {
         Checks.require(field != null, "Field declaration is required");
-        if (isNew) {
-            Checks.fieldName(field.getName());
-        } else {
-            Checks.fieldReference(field.getName());
-        }
+        Checks.fieldName(field.getName());
         checkSupportedField(field);
         // The shared wire format represents the standard analyzer by enable_analyzer alone.
         java.util.Map<String, Object> analyzer = field.getAnalyzerParams();
@@ -388,9 +376,7 @@ public final class FieldDefinition {
         widened.put("max_length", Integer.toString(length));
         widened.forEach((key, value) -> builder.addTypeParams(io.milvus.grpc.KeyValuePair.newBuilder()
                 .setKey(key).setValue(value)));
-        FieldDefinition result = new FieldDefinition(builder.build());
-        result.validate();
-        return result;
+        return new FieldDefinition(builder.build());
     }
 
     /**

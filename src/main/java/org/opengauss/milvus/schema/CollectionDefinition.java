@@ -250,7 +250,6 @@ public final class CollectionDefinition {
         int primaryCount = 0;
         int vectorCount = 0;
         for (FieldDefinition field : fields) {
-            field.validate();
             Checks.require(names.add(field.getName()), "Duplicate field name");
             Checks.require(columns.add(field.column()), "Duplicate persisted field identity");
             if (field.isPrimary()) {

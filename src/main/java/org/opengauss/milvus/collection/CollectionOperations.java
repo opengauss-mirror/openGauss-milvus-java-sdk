@@ -74,7 +74,6 @@ public final class CollectionOperations {
         Checks.database(request.getDatabaseName());
         CollectionDefinition definition =
                 CollectionDefinition.fromRequest(request).withPartitions(false);
-        definition.validateForNewStorage();
         IndexSet indexes = IndexSet.initial(request, definition);
         long identity = session.run(
                 sql -> {
