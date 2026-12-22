@@ -22,7 +22,6 @@ import io.milvus.v2.common.DataType;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
 import io.milvus.v2.utils.ConvertUtils;
 
-import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -37,6 +36,13 @@ public final class FieldDefinition {
     private transient ValueConversion conversion;
 
     FieldDefinition(io.milvus.grpc.FieldSchema logical) {
+        this(logical, 1000000000);
+    }
+
+    private final int capacity;
+
+    FieldDefinition(io.milvus.grpc.FieldSchema logical, Integer capacity) {
+        this.capacity = capacity == null ? 0 : capacity;
         this.logical = logical;
         this.parameters = new java.util.TreeMap<>();
         for (io.milvus.grpc.KeyValuePair parameter : logical.getTypeParamsList()) {
@@ -48,6 +54,11 @@ public final class FieldDefinition {
 
     io.milvus.grpc.FieldSchema logical() {
         return logical;
+    }
+
+    /** Returns the ordinary sparse coordinate bound. */
+    public int sparseCapacity() {
+        return capacity;
     }
 
     private int parameter(String key) {
@@ -75,12 +86,7 @@ public final class FieldDefinition {
      */
     public static FieldDefinition from(
             CreateCollectionReq.FieldSchema field, int id, boolean isGenerated) {
-        return fromDeclaration(field, id, isGenerated, true);
-    }
-
-    static FieldDefinition fromDeclaration(CreateCollectionReq.FieldSchema field, int id,
-            boolean isGenerated, boolean isNew) {
-        validateDeclaration(field, isGenerated, isNew);
+        validateDeclaration(field, isGenerated);
         CreateCollectionReq.FieldSchema owned = CreateCollectionReq.FieldSchema.builder()
                 .name(field.getName()).description(field.getDescription() == null ? "" : field.getDescription())
                 .dataType(field.getDataType()).isPrimaryKey(Boolean.TRUE.equals(field.getIsPrimaryKey()))
@@ -88,18 +94,21 @@ public final class FieldDefinition {
                 .dimension(field.getDimension()).maxLength(field.getMaxLength())
                 .maxCapacity(field.getMaxCapacity()).elementType(field.getElementType())
                 .defaultValue(field.getDefaultValue()).enableAnalyzer(field.getEnableAnalyzer())
-                .analyzerParams(field.getAnalyzerParams() == null
-                        ? null : new LinkedHashMap<>(field.getAnalyzerParams()))
                 .build();
         io.milvus.grpc.FieldSchema.Builder builder = io.milvus.v2.utils.SchemaUtils
                 .convertToGrpcFieldSchema(owned).toBuilder().setFieldID(id).setIsFunctionOutput(isGenerated);
-        // Retain old declared numeric metadata, including otherwise unused legacy values.
+        // The Java builder supplies a default string width even for non-string fields.
         java.util.Map<String, String> params = new java.util.TreeMap<>();
         for (io.milvus.grpc.KeyValuePair item : builder.getTypeParamsList()) {
             params.put(item.getKey(), item.getValue());
         }
         putNumber(params, "dim", field.getDimension());
-        putNumber(params, "max_length", field.getMaxLength());
+        if (field.getDataType() == DataType.VarChar
+                || field.getDataType() == DataType.Array && field.getElementType() == DataType.VarChar) {
+            putNumber(params, "max_length", field.getMaxLength());
+        } else {
+            params.remove("max_length");
+        }
         putNumber(params, "max_capacity", field.getMaxCapacity());
         if (!Boolean.TRUE.equals(field.getEnableAnalyzer())) {
             params.remove("enable_analyzer");
@@ -111,21 +120,26 @@ public final class FieldDefinition {
         params.forEach((key, value) -> builder.addTypeParams(io.milvus.grpc.KeyValuePair.newBuilder()
                 .setKey(key).setValue(value)));
         FieldDefinition result = new FieldDefinition(builder.build());
-        if (isNew) {
-            result.requireNewFieldName();
-        }
+        Checks.require(result.getType() != DataType.BinaryVector || result.getDimension() <= 32768,
+                "Binary dimension must not exceed 32768 on creation");
+        Checks.require(!result.isVector() || !result.isNullable()
+                        || result.getType() == DataType.BinaryVector
+                        || result.getType() == DataType.SparseFloatVector,
+                "Only binary and sparse vectors may be declared nullable");
         return result;
     }
 
     private static void validateDeclaration(
-            CreateCollectionReq.FieldSchema field, boolean isGenerated, boolean isNew) {
+            CreateCollectionReq.FieldSchema field, boolean isGenerated) {
         Checks.require(field != null, "Field declaration is required");
-        if (isNew) {
-            Checks.fieldName(field.getName());
-        } else {
-            Checks.fieldReference(field.getName());
-        }
+        Checks.fieldName(field.getName());
         checkSupportedField(field);
+        // The shared wire format represents the standard analyzer by enable_analyzer alone.
+        java.util.Map<String, Object> analyzer = field.getAnalyzerParams();
+        Checks.require(analyzer == null || analyzer.isEmpty()
+                        || Boolean.TRUE.equals(field.getEnableAnalyzer()) && analyzer.size() == 1
+                        && "standard".equals(analyzer.get("type")),
+                "Only the default standard analyzer is supported");
         Checks.require(field.getDataType() != null, "Field data type is required");
         Checks.require(field.getIsFunctionOutput() == null || field.getIsFunctionOutput() == isGenerated,
                 "Function output flags must match the schema function");
@@ -174,8 +188,8 @@ public final class FieldDefinition {
                 !isPrimary() || (!isNullable() && !logical.hasDefaultValue()),
                 "Primary fields cannot be nullable or have defaults");
         Checks.require(
-                !isVector() || (!isNullable() && !logical.hasDefaultValue()),
-                "Vector fields cannot be nullable or have defaults");
+                !isVector() || (!logical.hasDefaultValue() && (!isNullable() || getType() != DataType.FloatVector)),
+                "FloatVector cannot be nullable and vectors cannot have defaults");
         validateArray();
         Checks.require(
                 !isFunctionOutput() || getType() == DataType.SparseFloatVector,
@@ -207,16 +221,18 @@ public final class FieldDefinition {
 
     private void validateDimension() {
         if (!isVector()) {
+            Checks.require(!parameters.containsKey("dim"), "Only vector fields accept a dimension");
             return;
         }
         if (getType() == DataType.SparseFloatVector) {
+            Checks.require(isFunctionOutput() || capacity > 0 && capacity <= 1000000000, "Invalid sparse capacity");
             Checks.require(getDimension() == 0, "Sparse fields do not declare a dense dimension");
             return;
         }
         if (getType() == DataType.BinaryVector) {
             Checks.require(
-                    getDimension() >= 8 && getDimension() <= 32768 && getDimension() % 8 == 0,
-                    "Binary dimension must be a multiple of 8 in 8..32768");
+                    getDimension() >= 8 && getDimension() <= 83886080 && getDimension() % 8 == 0,
+                    "Binary dimension must be a multiple of 8 in 8..83886080");
             return;
         }
         Checks.require(
@@ -360,9 +376,7 @@ public final class FieldDefinition {
         widened.put("max_length", Integer.toString(length));
         widened.forEach((key, value) -> builder.addTypeParams(io.milvus.grpc.KeyValuePair.newBuilder()
                 .setKey(key).setValue(value)));
-        FieldDefinition result = new FieldDefinition(builder.build());
-        result.validate();
-        return result;
+        return new FieldDefinition(builder.build());
     }
 
     /**
@@ -466,22 +480,31 @@ public final class FieldDefinition {
             case Double:
                 return "DOUBLE PRECISION";
             case VarChar:
-                return "VARCHAR(" + getMaxLength() + ")";
+                return "TEXT";
             case JSON:
             case Array:
             case SparseFloatVector:
                 return "JSONB";
             case FloatVector:
             case BFloat16Vector:
-                return "pg_catalog.vector(" + getDimension() + ")";
             case Float16Vector:
-                return "pg_catalog.halfvec(" + getDimension() + ")";
+                return "pg_catalog.vector(" + getDimension() + ")";
             case BinaryVector:
                 return "pg_catalog.bit(" + getDimension() + ")";
             default:
                 Checks.require(false, "Unsupported field type");
                 throw new IllegalStateException("Unsupported field type");
         }
+    }
+
+    /** Returns whether the HNSW index needs a half-precision expression. */
+    public boolean usesHalfExpression() {
+        return getType() == DataType.Float16Vector && getDimension() > 2000;
+    }
+
+    /** Returns an index key derived solely from validated column identifiers and dimensions. */
+    public String indexExpression() {
+        return usesHalfExpression() ? "(" + column() + ")::halfvec(" + getDimension() + ")" : searchColumn();
     }
 
     /**
@@ -499,7 +522,7 @@ public final class FieldDefinition {
      * @return a whitelisted vector SQL type
      */
     public String searchSqlType() {
-        return getType() == DataType.SparseFloatVector ? "pg_catalog.sparsevec(1000000000)" : sqlType();
+        return getType() == DataType.SparseFloatVector ? "pg_catalog.sparsevec(" + capacity + ")" : sqlType();
     }
 
     /**
@@ -577,6 +600,9 @@ public final class FieldDefinition {
     }
 
     private void validateArray() {
+        Checks.require(getType() == DataType.Array
+                        || (!parameters.containsKey("max_capacity") && getElementType() == null),
+                "Only array fields accept a capacity or element type");
         if (getType() == DataType.Array) {
             Checks.require(
                     java.util.EnumSet.of(

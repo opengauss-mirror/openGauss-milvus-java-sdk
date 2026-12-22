@@ -61,8 +61,8 @@ public class AliasIT {
                             .build());
             String table = InsertIT.physical("alias_rollback_a");
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_aliases ADD CONSTRAINT reject_alias_target CHECK"
-                            + " (alias_name <> 'rollback_alias' OR target_table='"
+                    "ALTER TABLE _og_milvus_aliases ADD CONSTRAINT reject_alias_target CHECK"
+                            + " (alias <> 'rollback_alias' OR collection_physical='"
                             + table
                             + "')");
             try {
@@ -83,7 +83,7 @@ public class AliasIT {
                                 .getCollectionName());
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_aliases DROP CONSTRAINT reject_alias_target");
+                        "ALTER TABLE _og_milvus_aliases DROP CONSTRAINT reject_alias_target");
             }
         }
     }
@@ -106,8 +106,8 @@ public class AliasIT {
                                             .build())
                             .getCollectionID();
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_rename"
-                            + " CHECK (collection_name <> 'rename_rejected')");
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_rename"
+                            + " CHECK (name <> 'rename_rejected')");
             try {
                 OpenGaussMilvusException failure =
                         assertThrows(
@@ -131,10 +131,10 @@ public class AliasIT {
                                 HasCollectionReq.builder()
                                         .collectionName("rename_rejected")
                                         .build()));
-                assertTrue(InsertIT.physical("rename_rollback").startsWith("_og_mj_"));
+                assertTrue(InsertIT.physical("rename_rollback").startsWith("_og_data_"));
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT reject_rename");
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT reject_rename");
             }
         }
     }
@@ -147,7 +147,7 @@ public class AliasIT {
             String database = "alias_external_db";
             client.createDatabase(CreateDatabaseReq.builder().databaseName(database).build());
             String schema = DatabaseIT.physical(observer, database);
-            String external = "\"" + schema + "\"._og_milvus_java_aliases";
+            String external = "\"" + schema + "\"._og_milvus_aliases";
             sql.execute("CREATE TABLE " + external + " (payload TEXT)");
             try {
                 OpenGaussMilvusException failure = assertThrows(

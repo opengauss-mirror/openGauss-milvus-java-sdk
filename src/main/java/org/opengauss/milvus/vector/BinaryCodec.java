@@ -42,6 +42,17 @@ final class BinaryCodec {
         return encodeBits(bytes);
     }
 
+    static String query(ByteBuffer data) {
+        // openGauss bit input accepts X-prefixed hex, preserving leading zeros.
+        StringBuilder hex = new StringBuilder(1 + 2 * data.limit()).append('X');
+        for (int i = 0; i < data.limit(); i++) {
+            int value = Byte.toUnsignedInt(data.get(i));
+            hex.append(Character.forDigit(value >>> 4, 16));
+            hex.append(Character.forDigit(value & 15, 16));
+        }
+        return hex.toString();
+    }
+
     static String encodeBits(ByteBuffer data) {
         ByteBuffer bytes = data.asReadOnlyBuffer();
         StringBuilder bits = new StringBuilder(bytes.limit() * Byte.SIZE);

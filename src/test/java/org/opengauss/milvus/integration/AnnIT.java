@@ -72,13 +72,9 @@ public class AnnIT {
                 Statement sql = observer.createStatement()) {
             client.createCollection(SchemaTest.request(name, DataType.Int64, false));
             String table = InsertIT.physical(name);
-            sql.execute("ALTER TABLE " + table + " DROP COLUMN __partition");
-            sql.execute("UPDATE _og_milvus_java_collections SET definition="
-                    + "jsonb_set(definition::jsonb, '{sql}', (definition::jsonb->'sql') - 'partitions')::text"
-                    + " WHERE collection_name='" + name + "'");
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_ann_create CHECK"
-                            + " (collection_name <> 'ann_create_rollback' OR indexes='[]')");
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_ann_create CHECK"
+                            + " (name <> 'ann_create_rollback' OR indexes='{}')");
             try {
                 OpenGaussMilvusException failed =
                         assertThrows(
@@ -91,12 +87,12 @@ public class AnnIT {
                                                         IndexParam.MetricType.L2)));
                 assertEquals("23514", failed.getSqlState());
                 assertEquals(
-                        0L,
+                        1L,
                         scalar(
                                 sql,
                                 "SELECT count(*) FROM pg_attribute WHERE attrelid='"
                                         + table
-                                        + "'::regclass AND attname='__partition' AND NOT"
+                                        + "'::regclass AND attname='_og_partition' AND NOT"
                                         + " attisdropped"));
                 assertEquals(0L, indexCount(sql, table));
                 assertTrue(
@@ -104,7 +100,7 @@ public class AnnIT {
                                 .isEmpty());
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT"
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT"
                                 + " reject_ann_create");
             }
             client.createIndex(index(name, IndexParam.IndexType.HNSW, IndexParam.MetricType.L2));
@@ -136,8 +132,8 @@ public class AnnIT {
             assertThrows(OpenGaussMilvusException.class, () -> client.dropIndex(drop(name)));
             client.releaseCollection(ReleaseCollectionReq.builder().collectionName(name).build());
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_ann_drop CHECK"
-                            + " (collection_name <> 'ann_drop_rollback' OR indexes<>'[]')");
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_ann_drop CHECK"
+                            + " (name <> 'ann_drop_rollback' OR indexes<>'{}')");
             try {
                 OpenGaussMilvusException failed =
                         assertThrows(
@@ -147,7 +143,7 @@ public class AnnIT {
                 assertEquals(1L, indexCount(sql, InsertIT.physical(name)));
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT reject_ann_drop");
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT reject_ann_drop");
             }
             client.dropIndex(drop(name));
             assertTrue(
@@ -247,7 +243,7 @@ public class AnnIT {
                 assertFalse(natural.isEmpty());
                 String forced = trace.explain(observer, true);
                 assertTrue(forced.contains("Ann Index Scan"));
-                assertTrue(forced.contains("_og_mj_idx_"));
+                assertTrue(forced.contains("_og_idx_"));
             }
         }
     }
@@ -292,8 +288,8 @@ public class AnnIT {
             long before =
                     scalar(sql, "SELECT count(*) FROM pg_tables WHERE schemaname=current_schema()");
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_initial_ann"
-                            + " CHECK (collection_name <> 'ann_initial_fail' OR indexes='[]')");
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_initial_ann"
+                            + " CHECK (name <> 'ann_initial_fail' OR indexes='{}')");
             try {
                 CreateCollectionReq request = SchemaTest.request(name, DataType.Int64, false);
                 request.setIndexParams(
@@ -312,7 +308,7 @@ public class AnnIT {
                         sql, "SELECT count(*) FROM pg_tables WHERE schemaname=current_schema()"));
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT"
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT"
                                 + " reject_initial_ann");
             }
             client.createIndex(index(name, IndexParam.IndexType.HNSW, IndexParam.MetricType.L2));
@@ -328,8 +324,8 @@ public class AnnIT {
                 Connection observer = IntegrationSupport.observer();
                 Statement sql = observer.createStatement()) {
             client.createCollection(SchemaTest.request("ann_autoload_anchor", DataType.Int64, false));
-            sql.execute("ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_initial_load"
-                    + " CHECK (collection_name <> '" + name + "' OR NOT loaded)");
+            sql.execute("ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_initial_load"
+                    + " CHECK (name <> '" + name + "' OR NOT loaded)");
             try {
                 CreateCollectionReq request = SchemaTest.request(name, DataType.Int64, false);
                 request.setIndexParams(index(name, IndexParam.IndexType.HNSW, IndexParam.MetricType.L2)
@@ -341,7 +337,7 @@ public class AnnIT {
                 assertEquals(1L, indexCount(sql, InsertIT.physical(name)));
                 assertTrue(identity(client, name) > 0L);
             } finally {
-                sql.execute("ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT reject_initial_load");
+                sql.execute("ALTER TABLE _og_milvus_collections DROP CONSTRAINT reject_initial_load");
             }
             client.loadCollection(LoadCollectionReq.builder().collectionName(name).build());
             assertTrue(client.getLoadState(GetLoadStateReq.builder().collectionName(name).build()));
@@ -361,16 +357,16 @@ public class AnnIT {
             trace.afterCommit(connection -> {
                 if (replaced.compareAndSet(false, true)) {
                     String table;
-                    try (ResultSet rows = sql.executeQuery("SELECT definition FROM _og_milvus_java_collections"
-                            + " WHERE collection_name='" + name + "'")) {
+                    try (ResultSet rows = sql.executeQuery("SELECT physical_name FROM _og_milvus_collections"
+                            + " WHERE name='" + name + "'")) {
                         assertTrue(rows.next());
-                        table = CollectionDefinition.fromJson(rows.getString(1)).getTableName();
+                        table = rows.getString(1);
                     }
                     sql.execute("ALTER TABLE \"" + table + "\" RENAME TO " + displaced);
                     sql.execute("CREATE TABLE \"" + table + "\" (sentinel INTEGER)");
                     long oid = scalar(sql, "SELECT '" + table + "'::regclass::oid::bigint");
-                    sql.execute("COMMENT ON TABLE \"" + table + "\" IS 'openGauss Milvus Java storage "
-                            + table + ":" + oid + "'");
+                    sql.execute("COMMENT ON TABLE \"" + table + "\" IS 'og_milvus:v1:collection:"
+                            + table.substring(9) + "'");
                     sql.execute("INSERT INTO \"" + table + "\" (sentinel) VALUES (61)");
                 }
             });

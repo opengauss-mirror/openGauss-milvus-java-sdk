@@ -101,9 +101,9 @@ public class DatabaseIT {
     private static String collectionTable(Connection observer, String schema, String collection)
             throws Exception {
         try (PreparedStatement query = observer.prepareStatement(
-                "SELECT COALESCE(definition::jsonb->'sql'->>'tableName', definition::jsonb->>'tableName') FROM \""
-                        + schema + "\"._og_milvus_java_collections"
-                        + " WHERE collection_name=?")) {
+                "SELECT physical_name FROM \""
+                        + schema + "\"._og_milvus_collections"
+                        + " WHERE name=?")) {
             query.setString(1, collection);
             try (ResultSet row = query.executeQuery()) {
                 assertTrue(row.next());
@@ -133,8 +133,8 @@ public class DatabaseIT {
             ensureDatabaseRegistry(client);
             long before = schemas(sql);
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_databases ADD CONSTRAINT reject_database"
-                        + " CHECK(database_name <> 'rejected_db')");
+                    "ALTER TABLE _og_milvus_databases ADD CONSTRAINT reject_database"
+                        + " CHECK(name <> 'rejected_db')");
             try {
                 OpenGaussMilvusException failure =
                         assertThrows(
@@ -151,7 +151,7 @@ public class DatabaseIT {
                 assertEquals("default", client.currentUsedDatabase());
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_databases DROP CONSTRAINT reject_database");
+                        "ALTER TABLE _og_milvus_databases DROP CONSTRAINT reject_database");
             }
         }
     }
@@ -186,7 +186,7 @@ public class DatabaseIT {
 
     @Test
     public void unmarkedSchemaIsNeverAdoptedAfterForgedDirectoryRow() throws Exception {
-        String schema = "_og_mj_db_" + UUID.randomUUID().toString().replace("-", "");
+        String schema = "_og_db_" + UUID.randomUUID().toString().replace("-", "");
         try (OpenGaussMilvusClient client = IntegrationSupport.client();
                 Connection observer = IntegrationSupport.observer();
                 Statement sql = observer.createStatement()) {
@@ -195,7 +195,7 @@ public class DatabaseIT {
             try {
                 try (PreparedStatement insert =
                         observer.prepareStatement(
-                                "INSERT INTO _og_milvus_java_databases VALUES (?,?)")) {
+                                "INSERT INTO _og_milvus_databases VALUES (?,?)")) {
                     insert.setString(1, "unmarked_db");
                     insert.setString(2, schema);
                     insert.executeUpdate();
@@ -212,7 +212,7 @@ public class DatabaseIT {
                                                 .build()));
             } finally {
                 sql.execute(
-                        "DELETE FROM _og_milvus_java_databases WHERE database_name='unmarked_db'");
+                        "DELETE FROM _og_milvus_databases WHERE name='unmarked_db'");
                 sql.execute("DROP SCHEMA \"" + schema + "\"");
             }
         }
@@ -260,8 +260,8 @@ public class DatabaseIT {
     static String physical(Connection connection, String name) throws Exception {
         try (PreparedStatement statement =
                 connection.prepareStatement(
-                        "SELECT schema_name FROM _og_milvus_java_databases WHERE"
-                            + " database_name=?")) {
+                        "SELECT physical_schema FROM _og_milvus_databases WHERE"
+                            + " name=?")) {
             statement.setString(1, name);
             try (ResultSet result = statement.executeQuery()) {
                 assertTrue(result.next());
@@ -280,7 +280,7 @@ public class DatabaseIT {
         try (ResultSet rows =
                 sql.executeQuery(
                         "SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname LIKE"
-                            + " '_og_mj_db_%'")) {
+                            + " '_og_db_%'")) {
             assertTrue(rows.next());
             return rows.getLong(1);
         }

@@ -75,15 +75,15 @@ public class IndexSetTest {
     }
 
     @Test
-    public void emptyAndLegacySingletonRegistrationsKeepTheirOriginalShape() {
+    public void sharedEmptyAndSingletonRegistrationsUseObjects() {
         CollectionDefinition collection = collection();
-        assertTrue(IndexSet.decode("[]", collection).all().isEmpty());
+        assertTrue(IndexSet.decode("{}", collection).all().isEmpty());
         IndexDefinition first = index(collection, "embedding", "first");
         IndexSet singleton = IndexSet.decode(first.encode(), collection);
         assertEquals(first.getFieldName(), singleton.select(null, null).get().getFieldName());
         assertEquals(first.encode(), singleton.encode());
         assertThrows(OpenGaussMilvusException.class, () -> IndexSet.decode("[null]", collection));
-        assertThrows(OpenGaussMilvusException.class, () -> IndexSet.decode("{}", collection));
+        assertThrows(OpenGaussMilvusException.class, () -> IndexSet.decode("[]", collection));
     }
 
     private static CollectionDefinition collection() {

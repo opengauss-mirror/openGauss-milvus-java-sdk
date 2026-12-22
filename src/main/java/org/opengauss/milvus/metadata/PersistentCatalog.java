@@ -28,7 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
+
 
 /**
  * Persistent logical namespace owned by this adapter.
@@ -36,9 +36,9 @@ import java.util.regex.Pattern;
  * @since 0.1.0
  */
 public final class PersistentCatalog {
-    private static final String NAME = "_og_milvus_java_collections";
-    private static final String MARKER = "openGauss Milvus Java catalog format 1";
-    private static final String STORAGE_MARKER = "openGauss Milvus Java storage ";
+    private static final String NAME = "_og_milvus_collections";
+    private static final String MARKER = "og_milvus:v1:catalog:collections";
+    private static final String STORAGE_MARKER = "og_milvus:v1:collection:";
     private static final int NAMESPACE_LOCK_KEY = 1330072906;
     private static final int STRUCTURE_LOCK_KEY = 1330072908;
     private static final DirectorySpec COLLECTION_DIRECTORY = new DirectorySpec(
@@ -219,9 +219,10 @@ public final class PersistentCatalog {
             sql.update(
                     "CREATE TABLE "
                             + directory()
-                            + " (collection_name VARCHAR(255) PRIMARY KEY, definition TEXT NOT"
+                            + " (name TEXT PRIMARY KEY, physical_name TEXT NOT NULL UNIQUE, "
+                            + "definition TEXT NOT"
                             + " NULL, loaded BOOLEAN NOT NULL DEFAULT false, indexes TEXT NOT NULL"
-                            + " DEFAULT '[]')");
+                            + " DEFAULT '{}')");
             sql.update("COMMENT ON TABLE " + directory() + " IS '" + MARKER + "'");
         }
     }
@@ -328,7 +329,7 @@ public final class PersistentCatalog {
      */
     public CollectionDefinition lockSharedAndRequireForUpdate(SqlContext sql, String name)
             throws SQLException {
-        lockNamespaceShared(sql);
+        lockStructureIfPresent(sql);
         return requireForUpdate(sql, name);
     }
 
@@ -403,9 +404,9 @@ public final class PersistentCatalog {
             SqlContext sql, String name, boolean isForUpdate) throws SQLException {
         String lockClause = isForUpdate ? " FOR UPDATE" : "";
         return sql.query(
-                "SELECT definition FROM " + directory() + " WHERE collection_name=?" + lockClause,
+                "SELECT definition,physical_name,name,loaded FROM " + directory() + " WHERE name=?" + lockClause,
                 rows -> rows.next()
-                        ? Optional.of(CollectionDefinition.fromJson(rows.getString(1)))
+                        ? Optional.of(CollectionDefinition.fromCatalog(rows))
                         : Optional.empty(),
                 Collections.singletonList(name));
     }
@@ -414,11 +415,11 @@ public final class PersistentCatalog {
             SqlContext sql, String table, boolean isForUpdate) throws SQLException {
         String lockClause = isForUpdate ? " FOR UPDATE" : "";
         return sql.query(
-                "SELECT definition FROM " + directory()
-                        + " WHERE definition::jsonb->'sql'->>'tableName'=?" + lockClause,
+                "SELECT definition,physical_name,name,loaded FROM " + directory()
+                        + " WHERE physical_name=?" + lockClause,
                 rows -> {
                     Checks.require(rows.next(), "Alias target no longer exists");
-                    CollectionDefinition value = CollectionDefinition.fromJson(rows.getString(1));
+                    CollectionDefinition value = CollectionDefinition.fromCatalog(rows);
                     Checks.require(!rows.next(), "Alias target identity is ambiguous");
                     return value;
                 },
@@ -448,7 +449,7 @@ public final class PersistentCatalog {
         sql.update(
                 "UPDATE "
                         + directory()
-                        + " SET collection_name=?, definition=? WHERE collection_name=?",
+                        + " SET name=?, definition=? WHERE name=?",
                 Arrays.asList(name, updated.toJson(), collection.getName()));
     }
 
@@ -508,7 +509,7 @@ public final class PersistentCatalog {
      */
     public void lockStorageForDdl(SqlContext sql, CollectionDefinition collection)
             throws SQLException {
-        lockStorage(sql, collection, "ACCESS EXCLUSIVE");
+        lockStorageForDdlAndReadIdentity(sql, collection);
     }
 
     /**
@@ -520,22 +521,62 @@ public final class PersistentCatalog {
      */
     public void lockStorageForDrop(SqlContext sql, CollectionDefinition collection) throws SQLException {
         lockStorageForDdl(sql, collection);
-        String comment = sql.query(
-                "SELECT pg_catalog.obj_description(c.oid,'pg_class') FROM pg_catalog.pg_class c"
-                        + " JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace"
-                        + " WHERE n.nspname=? AND c.relname=? AND c.relkind='r'",
-                rows -> rows.next() ? rows.getString(1) : null,
-                Arrays.asList(schema.get(), collection.getTableName()));
-        String marker = STORAGE_MARKER + collection.getTableName();
-        // Logical restore can change the OID recorded by older clients.
-        Checks.require(marker.equals(comment)
-                        || (comment != null && comment.matches(Pattern.quote(marker) + ":[0-9]+")),
-                "Cannot drop collection storage without a matching ownership marker");
+        if (collection.primary().isAutoId()) {
+            verifySequence(sql, collection);
+        }
+    }
+
+    private void verifySequence(SqlContext sql, CollectionDefinition collection) throws SQLException {
+        String sequence = relation(collection.getTableName() + "_auto");
+        boolean owned = sql.query(
+                "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class s JOIN pg_catalog.pg_depend d"
+                        + " ON d.classid='pg_catalog.pg_class'::regclass AND d.objid=s.oid"
+                        + " JOIN pg_catalog.pg_attribute a ON a.attrelid=d.refobjid AND a.attnum=d.refobjsubid"
+                        + " WHERE s.oid=?::regclass AND s.relkind IN ('S','L','z','Z') AND d.deptype='a'"
+                        + " AND d.refclassid='pg_catalog.pg_class'::regclass AND d.refobjid=?::regclass"
+                        + " AND a.attname=? AND pg_catalog.obj_description(s.oid,'pg_class')=?"
+                        + " AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend e WHERE e.refobjid=s.oid"
+                        + " AND e.refclassid='pg_catalog.pg_class'::regclass AND e.deptype<>'i'))",
+                rows -> rows.next() && rows.getBoolean(1),
+                Arrays.asList(sequence, table(collection), collection.primary().column(),
+                        "og_milvus:v1:auto_id:" + collection.getTableName().substring(9)));
+        Checks.require(owned, "AutoID sequence ownership or dependencies changed");
+    }
+
+    private void verifyColumns(SqlContext sql, CollectionDefinition collection, long oid) throws SQLException {
+        java.util.Map<String, String> expected = new java.util.HashMap<>();
+        expected.put("_og_row_id", "bigint!");
+        expected.put("_og_deleted", "boolean!");
+        expected.put("_og_partition", "text!");
+        expected.put("_og_dynamic", "jsonb!");
+        for (org.opengauss.milvus.schema.FieldDefinition field : collection.storageFields()) {
+            String required = field.isNullable() ? "" : "!";
+            expected.put(field.column(), normalized(field.sqlType()) + required);
+            expected.put(field.searchColumn(), normalized(field.searchSqlType()) + required);
+        }
+        sql.query("SELECT attname,pg_catalog.format_type(atttypid,atttypmod),attnotnull"
+                        + " FROM pg_catalog.pg_attribute WHERE attrelid=?::bigint::oid"
+                        + " AND attnum>0 AND NOT attisdropped",
+                rows -> {
+                    while (rows.next()) {
+                        String actual = normalized(rows.getString(2)) + (rows.getBoolean(3) ? "!" : "");
+                        Checks.require(actual.equals(expected.remove(rows.getString(1))),
+                                "Managed collection storage column changed");
+                    }
+                    Checks.require(expected.isEmpty(), "Managed collection storage column is missing");
+                    return null;
+                }, Collections.singletonList(oid));
+    }
+
+    private static String normalized(String type) {
+        return type.toLowerCase(java.util.Locale.ROOT).replace("pg_catalog.", "");
     }
 
     long lockStorageForDdlAndReadIdentity(SqlContext sql, CollectionDefinition collection)
             throws SQLException {
-        return lockStorageAndReadIdentity(sql, collection, "ACCESS EXCLUSIVE");
+        long oid = lockStorageAndReadIdentity(sql, collection, "ACCESS EXCLUSIVE");
+        verifyColumns(sql, collection, oid);
+        return oid;
     }
 
     /**
@@ -557,7 +598,7 @@ public final class PersistentCatalog {
         Checks.require(oid > 0L, "Managed collection storage identity is missing");
         sql.update(
                 "COMMENT ON TABLE " + relation + " IS '"
-                        + STORAGE_MARKER + collection.getTableName() + "'");
+                        + STORAGE_MARKER + collection.getTableName().substring(9) + "'");
         return oid;
     }
 
@@ -602,7 +643,7 @@ public final class PersistentCatalog {
 
     private void lockStorage(SqlContext sql, CollectionDefinition collection, String mode)
             throws SQLException {
-        sql.update("LOCK TABLE " + table(collection) + " IN " + mode + " MODE");
+        lockStorageAndReadIdentity(sql, collection, mode);
     }
 
     private long lockStorageAndReadIdentity(SqlContext sql, CollectionDefinition collection, String mode)
@@ -612,9 +653,9 @@ public final class PersistentCatalog {
         long identity =
                 sql.query(
                         "SELECT oid::bigint FROM pg_catalog.pg_class WHERE oid=?::regclass"
-                                + " AND relkind='r'",
+                                + " AND relkind='r' AND pg_catalog.obj_description(oid,'pg_class')=?",
                         rows -> rows.next() ? rows.getLong(1) : 0L,
-                        Collections.singletonList(relation));
+                        Arrays.asList(relation, STORAGE_MARKER + collection.getTableName().substring(9)));
         Checks.require(identity > 0L, "Managed collection storage identity is missing");
         return identity;
     }
@@ -642,8 +683,8 @@ public final class PersistentCatalog {
      */
     public void add(SqlContext sql, CollectionDefinition collection) throws SQLException {
         sql.update(
-                "INSERT INTO " + directory() + " (collection_name, definition) VALUES (?, ?)",
-                Arrays.asList(collection.getName(), collection.toJson()));
+                "INSERT INTO " + directory() + " (name, physical_name, definition) VALUES (?, ?, ?)",
+                Arrays.asList(collection.getName(), collection.getTableName(), collection.toJson()));
     }
 
     /**
@@ -656,8 +697,9 @@ public final class PersistentCatalog {
     public void replace(SqlContext sql, CollectionDefinition collection) throws SQLException {
         int changed =
                 sql.update(
-                        "UPDATE " + directory() + " SET definition=? WHERE collection_name=?",
-                        Arrays.asList(collection.toJson(), collection.getName()));
+                        "UPDATE " + directory() + " SET definition=?, loaded=? WHERE name=?",
+                        Arrays.asList(collection.toJson(), collection.partitionNames().stream()
+                                .anyMatch(collection::partitionLoaded), collection.getName()));
         Checks.require(changed == 1, "Collection definition disappeared during schema change");
     }
 
@@ -670,7 +712,7 @@ public final class PersistentCatalog {
      */
     public List<String> names(SqlContext sql) throws SQLException {
         return sql.query(
-                "SELECT collection_name FROM " + directory() + " ORDER BY collection_name",
+                "SELECT name FROM " + directory() + " ORDER BY name",
                 rows -> {
                     List<String> names = new ArrayList<>();
                     while (rows.next()) {
@@ -707,7 +749,7 @@ public final class PersistentCatalog {
      */
     public void remove(SqlContext sql, String name) throws SQLException {
         sql.update(
-                "DELETE FROM " + directory() + " WHERE collection_name=?",
+                "DELETE FROM " + directory() + " WHERE name=?",
                 Collections.singletonList(name));
     }
 
@@ -721,7 +763,7 @@ public final class PersistentCatalog {
      */
     public String indexes(SqlContext sql, String name) throws SQLException {
         return sql.query(
-                "SELECT indexes FROM " + directory() + " WHERE collection_name=?",
+                "SELECT indexes FROM " + directory() + " WHERE name=?",
                 rows -> {
                     rows.next();
                     return rows.getString(1);
@@ -739,7 +781,7 @@ public final class PersistentCatalog {
      */
     public void indexes(SqlContext sql, String name, String value) throws SQLException {
         sql.update(
-                "UPDATE " + directory() + " SET indexes=? WHERE collection_name=?",
+                "UPDATE " + directory() + " SET indexes=? WHERE name=?",
                 Arrays.asList(value, name));
     }
 
@@ -753,7 +795,7 @@ public final class PersistentCatalog {
      */
     public boolean loaded(SqlContext sql, String name) throws SQLException {
         return sql.query(
-                "SELECT loaded FROM " + directory() + " WHERE collection_name=?",
+                "SELECT loaded FROM " + directory() + " WHERE name=?",
                 rows -> {
                     rows.next();
                     return rows.getBoolean(1);
@@ -771,7 +813,7 @@ public final class PersistentCatalog {
      */
     public void loaded(SqlContext sql, String name, boolean isLoaded) throws SQLException {
         sql.update(
-                "UPDATE " + directory() + " SET loaded=? WHERE collection_name=?",
+                "UPDATE " + directory() + " SET loaded=? WHERE name=?",
                 Arrays.asList(isLoaded, name));
     }
 

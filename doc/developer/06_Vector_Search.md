@@ -60,7 +60,7 @@ List<SearchResp.SearchResult> hits = result.getSearchResults().get(0);
 ## 二进制与稀疏向量检索
 
 - **二进制向量（`BinaryVector`）**：支持 `IndexType.BIN_FLAT`（精确距离）与 `MetricType.HAMMING` / `JACCARD`，查询传入 `new BinaryVec(byte[])` 或 `ByteBuffer`。对于全零向量之间的 `JACCARD` 查询，SDK 会按 `0` 处理；物理索引支持及全零限制见下节（完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)）。
-- **稀疏向量（`SparseFloatVector`）**：支持 `SPARSE_INVERTED_INDEX`、`SPARSE_WAND`、`AUTOINDEX` 配合 `IP` 走精确稀疏内积检索（内部 execution 标记 `SPARSE_EXACT`）。查询传入 `new SparseFloatVec(SortedMap<Long, Float>)`，支持 `0..16000` 条目、0 基坐标 `0..999,999,999` 与有限浮点权重（`drop_ratio_search` 可省略或传 `0`；完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)）。
+- **稀疏向量（`SparseFloatVector`）**：支持 `SPARSE_INVERTED_INDEX`、`SPARSE_WAND`、`AUTOINDEX` 配合 `IP` 走精确稀疏内积检索（内部 execution 标记 `SPARSE_EXACT`）。查询传入 `new SparseFloatVec(SortedMap<Long, Float>)`，每个查询向量最多 32768 个坐标（含显式零），其中非零项最多 16000 个，支持、0 基坐标 `0..999,999,999` 与有限浮点权重（`drop_ratio_search` 可省略或传 `0`；完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)）。
 
 ## 物理HNSW与IVF索引
 
@@ -69,7 +69,7 @@ List<SearchResp.SearchResult> hits = result.getSearchResults().get(0);
 | 向量字段类型 | 支持 `IndexType` | 支持 `MetricType` | 约束说明 |
 | --- | --- | --- | --- |
 | `FloatVector`、`BFloat16Vector` | `HNSW` / `IVF_FLAT` | `L2`、`IP`、`COSINE` | 维度上限 `2000` |
-| `Float16Vector` | `HNSW` / `IVF_FLAT` | `L2`、`IP`、`COSINE` | 维度上限 `4000` |
+| `Float16Vector` | `HNSW` / `IVF_FLAT` | `L2`、`IP`、`COSINE` | HNSW 上限 `4000`，IVF_FLAT 上限 `2000` |
 | `BinaryVector` | `BIN_IVF_FLAT` | `HAMMING` | 仅支持 `HAMMING` |
 
 二进制及普通稀疏向量不支持 HNSW 请求；SDK 明确拒绝。二进制精确检索使用 BIN_FLAT（HAMMING/JACCARD），普通稀疏使用精确 IP。
@@ -99,7 +99,7 @@ client.createIndex(CreateIndexReq.builder()
 | HNSW `efConstruction` | 整数 `M..1000`，省略时为 `max(64, M)` |
 | IVF `nlist` | 整数 `1..32768`，默认 `128`（IVF 建议在写入代表性样本数据后再建索引） |
 
-登记及 describe 保留上述逻辑参数；数据库要求物理 `ef_construction >= 2*M`，创建和核对物理索引时使用 `max(2*M, efConstruction)`。
+数据库要求 `ef_construction >= 2*M`。SDK 在建索引前将参数归一化为 `max(2*M, efConstruction)`，目录、物理索引和 describe 均使用该值。
 
 - **索引管理与描述**：可通过 `listIndexes` 查看索引名列表，通过 `describeIndex` 查看算法、指标、参数、`Finished` 状态与扩展执行方式属性（`adapter_execution` 为 `ANN` / `EXACT` / `BM25`）。删除或更换索引前需先释放集合或全部分区，再调用 `dropIndex` 后重建。
 
@@ -183,4 +183,4 @@ SearchResp result = client.search(SearchReq.builder()
 | `Search requires 1..16384 matching vector queries` | `data` 不能为空且不超过 `16384` 条；向量类型与维度须与字段定义匹配 |
 | `Search window requires 1..16384 candidates` | 确保 `limit > 0`、`offset >= 0` 且 `limit + offset <= 16384` |
 
-普通稀疏索引 `SPARSE_INVERTED_INDEX` / `SPARSE_WAND` 接受 `extraParams.drop_ratio_build`，范围 `[0,1)`，默认 `0.0`。登记和 `describeIndex.extraParams` 保留该逻辑配置；SQL仍执行精确IP，不删除或丢弃向量条目。未知构建参数和越界/非有限值明确拒绝。
+普通稀疏索引 `SPARSE_INVERTED_INDEX` 和 `SPARSE_WAND` 执行精确 IP 检索。`extraParams.drop_ratio_build` 仅接受 0，省略时为 0。非零丢弃比例和未知构建参数在建表或建索引前拒绝。

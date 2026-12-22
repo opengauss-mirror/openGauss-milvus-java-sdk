@@ -103,7 +103,7 @@ public class CatalogDefinitionCodecTest {
                 decoded.fields().get(0).getName(), decoded.fields().get(1).getName(),
                 decoded.fields().get(2).getName()));
         assertEquals(2, decoded.getSchemaRevision());
-        assertFalse(decoded.hasPartitionStorage());
+        assertTrue(decoded.hasPartitionStorage());
         assertFalse(decoded.hasMultipleVectors());
 
         CollectionDefinition added = decoded.withAddedField(
@@ -111,8 +111,8 @@ public class CatalogDefinitionCodecTest {
                         .dataType(DataType.Int64).isNullable(true).build());
         assertEquals(106, added.field("later").getFieldId());
         JsonObject stored = object(added.toJson());
-        assertEquals(10, stored.get("format").getAsInt());
-        assertEquals(1, stored.get("encodingVersion").getAsInt());
+        assertEquals(1, stored.get("format").getAsInt());
+        assertFalse(stored.has("encodingVersion"));
         assertEquals(107, stored.getAsJsonObject("sql").get("nextFieldId").getAsInt());
         CollectionDefinition reread = CollectionDefinition.fromJson(added.toJson());
         assertEquals(LARGE_DEFAULT, reread.field("large").toPublicField().getDefaultValue());
@@ -140,7 +140,7 @@ public class CatalogDefinitionCodecTest {
             request.setDescription(description);
             request.getCollectionSchema().getField("title").setDescription(description);
             CollectionDefinition original = CollectionDefinition.fromRequest(request);
-            assertEquals(10, object(original.toJson()).get("format").getAsInt());
+            assertEquals(1, object(original.toJson()).get("format").getAsInt());
             CollectionDefinition restored = CollectionDefinition.fromJson(original.toJson()).withName("renamed");
             assertEquals(description == null ? "" : description, restored.getDescription());
             assertEquals(description == null ? "" : description,
@@ -180,6 +180,7 @@ public class CatalogDefinitionCodecTest {
                         .setDataType(io.milvus.grpc.DataType.SparseFloatVector)
                         .setIsFunctionOutput(true))
                 .addFunctions(FunctionSchema.newBuilder().setName("text_bm25").setId(1000)
+                        .setDescription(description(65536))
                         .setType(io.milvus.grpc.FunctionType.BM25)
                         .addInputFieldNames("text").addInputFieldIds(101)
                         .addOutputFieldNames("sparse").addOutputFieldIds(105)).build();
@@ -187,6 +188,7 @@ public class CatalogDefinitionCodecTest {
         CollectionDefinition restored = CollectionDefinition.fromJson(decoded.toJson());
         CreateCollectionReq.Function function = restored.toPublicSchema().getFunctionList().get(0);
         assertEquals(Long.valueOf(1000), (Object) function.getId());
+        assertEquals(65536, function.getDescription().length());
         assertEquals(Collections.singletonList(101L), function.getInputFieldIds());
         assertEquals(Collections.singletonList(105L), function.getOutputFieldIds());
         assertTrue(restored.field("sparse").isFunctionOutput());
@@ -240,7 +242,7 @@ public class CatalogDefinitionCodecTest {
     @Test
     public void rejectsLegacyFormatsMissingMetadataAndLegacyLayoutFlags() {
         JsonObject valid = object(envelope(scalarSchema(1), true));
-        for (int legacyFormat = 1; legacyFormat <= 9; legacyFormat++) {
+        for (int legacyFormat = 2; legacyFormat <= 10; legacyFormat++) {
             JsonObject old = valid.deepCopy();
             old.addProperty("format", legacyFormat);
             assertUnsupportedLayout(old.toString());
@@ -254,7 +256,7 @@ public class CatalogDefinitionCodecTest {
         assertUnsupportedLayout(noMarker.toString());
 
         JsonObject missingMarker = valid.deepCopy();
-        missingMarker.getAsJsonObject("sql").remove("hasStorageMarker");
+        missingMarker.getAsJsonObject("sql").remove("partitions");
         assertUnsupportedLayout(missingMarker.toString());
 
         JsonObject noVisibility = valid.deepCopy();
@@ -262,7 +264,7 @@ public class CatalogDefinitionCodecTest {
         assertUnsupportedLayout(noVisibility.toString());
 
         JsonObject missingVisibility = valid.deepCopy();
-        missingVisibility.getAsJsonObject("sql").remove("hasVisibility");
+        missingVisibility.getAsJsonObject("sql").remove("sparseCapacity");
         assertUnsupportedLayout(missingVisibility.toString());
 
         JsonObject legacyLayout = valid.deepCopy();
@@ -293,11 +295,52 @@ public class CatalogDefinitionCodecTest {
     }
 
     @Test
+    public void standardAnalyzerUsesOnlyEnableFlag() {
+        CreateCollectionReq.FieldSchema field = CreateCollectionReq.FieldSchema.builder()
+                .name("text").dataType(DataType.VarChar).maxLength(128).enableAnalyzer(true)
+                .analyzerParams(Collections.singletonMap("type", "standard")).build();
+        FieldDefinition text = FieldDefinition.from(field, 101);
+        org.junit.Assert.assertTrue(text.isAnalyzerEnabled());
+        org.junit.Assert.assertFalse(text.logical().getTypeParamsList().stream()
+                .anyMatch(pair -> pair.getKey().equals("analyzer_params")));
+    }
+
+    @Test
+    public void sharedCatalogRejectsDuplicateMembers() {
+        String data = CollectionDefinition.fromRequest(SchemaTest.request("items", DataType.Int64, false)).toJson();
+        for (String invalid : new String[] {
+            data.replace("\"_default\":", "\"_default\":true,\"_default\":"),
+            data.replace("\"format\":", "\"format\":1,\"format\":"),
+            data.replace("\"schemaRevision\":", "\"schemaRevision\":1,\"schemaRevision\":")
+        }) {
+            assertThrows(OpenGaussMilvusException.class, () -> CollectionDefinition.fromJson(invalid));
+        }
+        assertThrows(OpenGaussMilvusException.class,
+                () -> Checks.catalogKeys("{\"sql\":{\"sparseCapacity\":{\"104\":8,\"104\":32}}}"));
+        assertThrows(OpenGaussMilvusException.class,
+                () -> Checks.catalogKeys("{\"101\":{\"params\":{\"M\":16,\"M\":48}}}"));
+    }
+
+    @Test
     public void publicAnalyzerRejectsUnsupportedType() {
         CreateCollectionReq.FieldSchema field = CreateCollectionReq.FieldSchema.builder()
                 .name("text").dataType(DataType.VarChar).maxLength(128).enableAnalyzer(true)
                 .analyzerParams(Collections.singletonMap("type", "unknown")).build();
         assertThrows(OpenGaussMilvusException.class, () -> FieldDefinition.from(field, 101));
+    }
+
+    @Test
+    public void rejectUnsupportedStoredRoutingAndUnknownDefaultSemantics() {
+        CollectionSchema.Builder logical = scalarSchema(9L).toBuilder();
+        FieldSchema.Builder field = logical.getFieldsBuilder(2);
+        field.setIsPartitionKey(true);
+        assertThrows(OpenGaussMilvusException.class,
+                () -> CollectionDefinition.fromJson(envelope(logical.build(), true)));
+        field.clearIsPartitionKey();
+        field.getDefaultValueBuilder().setUnknownFields(com.google.protobuf.UnknownFieldSet.newBuilder()
+                .mergeVarintField(2000, 1).build());
+        assertThrows(OpenGaussMilvusException.class,
+                () -> CollectionDefinition.fromJson(envelope(logical.build(), true)));
     }
 
     private static CollectionSchema scalarSchema(long defaultValue) {
@@ -321,7 +364,7 @@ public class CatalogDefinitionCodecTest {
     }
 
     /**
-     * Builds a format-10 persisted catalog JSON envelope for schema decoding tests.
+     * Builds a shared v1 persisted catalog JSON envelope for schema decoding tests.
      *
      * @param logical the protobuf collection schema
      * @param hasPartitions whether to include partition storage metadata
@@ -329,15 +372,16 @@ public class CatalogDefinitionCodecTest {
      */
     public static String envelope(CollectionSchema logical, boolean hasPartitions) {
         JsonObject value = new JsonObject();
-        value.addProperty("format", 10);
-        value.addProperty("encodingVersion", 1);
+        value.addProperty("format", 1);
         value.addProperty("logicalSchema", Base64.getEncoder().encodeToString(logical.toByteArray()));
-        JsonObject sql = object("{\"tableName\":\"_og_mj_00000000000000000000000000000001\","
-                + "\"hasStorageMarker\":true,\"collectionId\":1,\"consistency\":\"BOUNDED\","
-                + "\"hasVisibility\":true,\"nextFieldId\":106,\"schemaRevision\":2}");
-        if (hasPartitions) {
-            sql.add("partitions", object("{\"_default\":false}"));
-        }
+        JsonObject sql = object("{\"collectionId\":\"1\",\"consistencyLevel\":2,"
+                + "\"nextFieldId\":106,\"schemaRevision\":2}");
+        sql.add("partitions", object("{\"_default\":false}"));
+        JsonObject capacities = new JsonObject();
+        logical.getFieldsList().stream().filter(field -> !field.getIsFunctionOutput()
+                && field.getDataType() == io.milvus.grpc.DataType.SparseFloatVector)
+                .forEach(field -> capacities.addProperty(Long.toString(field.getFieldID()), 1000000000));
+        sql.add("sparseCapacity", capacities);
         value.add("sql", sql);
         return value.toString();
     }

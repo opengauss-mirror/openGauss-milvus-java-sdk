@@ -108,7 +108,7 @@ public final class FieldAlter {
                     sql.query(
                             "SELECT EXISTS(SELECT 1 FROM "
                                     + catalog.table(collection)
-                                    + " WHERE \"__dynamic\" -> ? IS NOT NULL)",
+                                    + " WHERE \"_og_dynamic\" -> ? IS NOT NULL)",
                             rows -> {
                                 rows.next();
                                 return rows.getBoolean(1);
@@ -171,15 +171,7 @@ public final class FieldAlter {
                             catalog.lockSharedAndRequireForUpdate(sql, request.getCollectionName());
                     CollectionDefinition updated =
                             original.withMaxLength(request.getFieldName(), length);
-                    FieldDefinition field = updated.field(request.getFieldName());
                     catalog.lockStorageForDdl(sql, original);
-                    sql.update(
-                            "ALTER TABLE "
-                                    + catalog.table(original)
-                                    + " ALTER COLUMN "
-                                    + PersistentCatalog.quote(field.column())
-                                    + " TYPE "
-                                    + field.sqlType());
                     catalog.replace(sql, updated);
                     return Boolean.TRUE;
                 });

@@ -41,7 +41,7 @@ public class PartitionDefinitionTest {
                         SchemaTest.request("parts", DataType.Int64, false));
         CollectionDefinition partitioned =
                 original.withPartitions(false).withPartition("first", true);
-        assertFalse(original.hasPartitionStorage());
+        assertTrue(original.hasPartitionStorage());
         assertTrue(partitioned.hasPartitionStorage());
         assertEquals(1, partitioned.getSchemaRevision());
         assertFalse(partitioned.partitionLoaded("_default"));

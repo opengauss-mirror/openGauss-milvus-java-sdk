@@ -69,7 +69,7 @@ public class SearchCosineAndAnnsFieldTest {
     private static void assertFlatZeroRejected(DataType type, BaseVector vector) {
         CreateCollectionReq request = SchemaTest.request("flat_zero", DataType.Int64, false);
         request.getCollectionSchema().getFieldSchemaList().get(1).setDataType(type);
-        CollectionDefinition collection = CollectionDefinition.fromRequest(request);
+        CollectionDefinition collection = CollectionDefinition.fromRequest(request).withPartitions(true);
         IndexSet indexes = flatIndex(collection, "embedding", IndexParam.MetricType.COSINE);
         VectorSqlStubs.Harness harness = new VectorSqlStubs.Harness()
                 .collection(collection).indexes(indexes.encode());
@@ -82,7 +82,7 @@ public class SearchCosineAndAnnsFieldTest {
         IndexSet indexes = hnswCosineIndex(collection);
         VectorSqlStubs.Harness harness = new VectorSqlStubs.Harness()
                 .collection(collection).indexes(indexes.encode())
-                .rowsProvider(recorded -> pgIndexRows(recorded, indexes.all().get(0)));
+                .rowsProvider(recorded -> pgIndexRows(collection, recorded, indexes.all().get(0)));
         assertZeroRejected(harness, collection, new FloatVec(Arrays.asList(0.0F, 0.0F)));
     }
 
@@ -141,7 +141,7 @@ public class SearchCosineAndAnnsFieldTest {
                     cursor.sql.contains(EXPECTED_FLAT_COSINE));
             assertEquals("Cosine operator must be evaluated only once",
                     1, countOccurrences(cursor.sql, "<=>"));
-            assertEquals(Arrays.asList("[1.0,0.0]", 1.0D, 5L), cursor.bindings);
+            assertEquals(Arrays.asList("[1.0,0.0]", "_default", 1.0D, 5L), cursor.bindings);
         }
     }
 
@@ -153,7 +153,7 @@ public class SearchCosineAndAnnsFieldTest {
         VectorSqlStubs.Harness hnswHarness = new VectorSqlStubs.Harness()
                 .collection(collection)
                 .indexes(hnswIndexes.encode())
-                .rowsProvider(recorded -> pgIndexRows(recorded, physical));
+                .rowsProvider(recorded -> pgIndexRows(collection, recorded, physical));
 
         try (JdbcSession session = hnswHarness.openSession("hnsw_cosine_untouched")) {
             SearchExecutor executor = new SearchExecutor(session);
@@ -263,14 +263,14 @@ public class SearchCosineAndAnnsFieldTest {
     }
 
     private static List<Object[]> pgIndexRows(
-            VectorSqlStubs.RecordedSql recorded, IndexDefinition physical) {
+            CollectionDefinition collection, VectorSqlStubs.RecordedSql recorded, IndexDefinition physical) {
         if (!recorded.sql.contains("FROM pg_catalog.pg_index")) {
             return Collections.emptyList();
         }
         return Collections.singletonList(new Object[] {
             101L,
             physical.getPhysicalName(),
-            "opengauss-milvus-java-index:1:" + physical.getPhysicalName(),
+            "og_milvus:v1:ann:" + collection.getTableName().substring(9) + ":101",
             "hnsw",
             "f101",
             "vector_cosine_ops",
@@ -289,7 +289,7 @@ public class SearchCosineAndAnnsFieldTest {
                         .dataType(DataType.FloatVector)
                         .dimension(2)
                         .build());
-        return CollectionDefinition.fromRequest(multiReq);
+        return CollectionDefinition.fromRequest(multiReq).withPartitions(true);
     }
 
     private static IndexSet multiFlatCosineIndexes(CollectionDefinition multi) {
@@ -311,7 +311,7 @@ public class SearchCosineAndAnnsFieldTest {
     }
 
     private static CollectionDefinition singleVectorCollection(String name) {
-        return CollectionDefinition.fromRequest(SchemaTest.request(name, DataType.Int64, false));
+        return CollectionDefinition.fromRequest(SchemaTest.request(name, DataType.Int64, false)).withPartitions(true);
     }
 
     private static IndexSet flatIndex(

@@ -121,16 +121,16 @@ public final class EntityWriter {
                             sql, request.getCollectionName(), initial);
                     boolean hasExplicitAutoId = hasExplicitAutoIdKeys(collection, request.getData());
                     List<List<Object>> values = encodeRows(collection, request.getData(), hasExplicitAutoId);
-                    boolean shouldAllocateVarCharAutoId = isVarCharAutoId(collection) && !hasExplicitAutoId;
-                    if (shouldAllocateVarCharAutoId) {
+                    boolean shouldAllocateAutoId = collection.primary().isAutoId() && !hasExplicitAutoId;
+                    if (shouldAllocateAutoId && isVarCharAutoId(collection)) {
                         checkVarCharAutoIdBatchCapacity(collection.primary().getMaxLength(), values.size());
                     }
                     String partition = PartitionScope.writeName(collection, request.getPartitionName());
-                    if (shouldAllocateVarCharAutoId) {
-                        injectVarCharAutoIds(sql, collection, values);
+                    if (shouldAllocateAutoId) {
+                        injectAutoIds(sql, collection, values);
                     }
                     WriteBatch batch = new WriteBatch(
-                            collection, values, hasExplicitAutoId || shouldAllocateVarCharAutoId, partition);
+                            collection, values, hasExplicitAutoId || shouldAllocateAutoId, partition);
                     return insertBatch(sql, batch);
                 });
     }
@@ -174,11 +174,13 @@ public final class EntityWriter {
         }
     }
 
-    void injectVarCharAutoIds(SqlContext sql, CollectionDefinition collection, List<List<Object>> values)
+    void injectAutoIds(SqlContext sql, CollectionDefinition collection, List<List<Object>> values)
             throws SQLException {
         int count = values.size();
         int maxLength = collection.primary().getMaxLength();
-        checkVarCharAutoIdBatchCapacity(maxLength, count);
+        if (isVarCharAutoId(collection)) {
+            checkVarCharAutoIdBatchCapacity(maxLength, count);
+        }
         List<Long> sequenceValues;
         try {
             sequenceValues = sql.query(
@@ -206,7 +208,8 @@ public final class EntityWriter {
         Checks.require(sequenceValues.size() == count, "Unexpected AutoID count");
         int primaryPosition = primaryValuePosition(collection);
         for (int index = 0; index < count; index++) {
-            String generated = formatVarCharAutoId(sequenceValues.get(index), maxLength);
+            Object generated = isVarCharAutoId(collection) ? formatVarCharAutoId(sequenceValues.get(index), maxLength)
+                    : sequenceValues.get(index);
             values.get(index).add(primaryPosition, generated);
         }
     }
@@ -460,11 +463,11 @@ public final class EntityWriter {
             }
         }
         if (collection.hasDynamic()) {
-            columns.add(PersistentCatalog.quote("__dynamic"));
+            columns.add(PersistentCatalog.quote("_og_dynamic"));
             placeholders.add("?::jsonb");
         }
         if (collection.hasPartitionStorage()) {
-            columns.add("\"__partition\"");
+            columns.add("\"_og_partition\"");
             placeholders.add("?::text");
         }
         String prefix = "INSERT INTO " + catalog.table(collection)
@@ -536,7 +539,7 @@ public final class EntityWriter {
             String pkColumn = returning.substring(" RETURNING ".length());
             return sql.append(") AS v(")
                     .append(String.join(",", aliases))
-                    .append(") ORDER BY v.ord RETURNING \"__row_id\", ")
+                    .append(") ORDER BY v.ord RETURNING \"_og_row_id\", ")
                     .append(pkColumn)
                     .toString();
         }

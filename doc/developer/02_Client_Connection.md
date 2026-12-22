@@ -35,7 +35,7 @@ try (OpenGaussMilvusClient client = new OpenGaussMilvusClient(config)) {
 | `writeOptions(WriteOptions)` | `auto`、512 行、8 MiB 缓冲、256 MiB 帧上限、fillfactor 100 | 控制大批量写入的 `COPY BINARY` 阈值与新表填充因子，详见 [批量写入传输](04_Entity_CRUD.md#批量写入传输) |
 | `maxConnections(int)` | `16` | 主连接池最大连接数（正整数，`1` 表示主池串行模式） |
 | `asyncQueueCapacity(int)` | `32` | 异步读取有界等待队列容量（正整数） |
-| `rootSchema(String)` | 未设置 | 可选显式根逻辑库 SQL Schema 名称（省略时回退连接 `current_schema()`，只读账号建议显式指定） |
+| `rootSchema(String)` | 未设置 | 可选显式根逻辑库 SQL Schema 名称（省略时由数据库解析 `currentSchema` 或 `options` 中显式指定的 `search_path`，取 current_schema()，未配置路径则使用 milvus，只读账号建议显式指定） |
 | `driverProperty(name, value)` | 无 | 传递标准驱动属性（如 `currentSchema`、`sslmode`、`sslrootcert`）；禁止通过该项覆盖 `user`、密码或超时字段 |
 
 - **初始 Schema 与物理库**：`driverProperty("currentSchema", schema)` 用于指定物理库下的默认 Schema，不等同于 Milvus 逻辑库切换；如需访问不同的物理数据库，请创建新的客户端实例。

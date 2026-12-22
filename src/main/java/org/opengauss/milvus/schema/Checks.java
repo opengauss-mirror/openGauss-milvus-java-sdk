@@ -15,10 +15,15 @@
 
 package org.opengauss.milvus.schema;
 
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+
 import io.milvus.v2.exception.ErrorCode;
 
 import org.opengauss.milvus.OpenGaussMilvusException;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -33,6 +38,36 @@ import java.util.Set;
  * @since 0.1.0
  */
 public final class Checks {
+    /**
+     * Checks catalog objects before Gson can merge duplicate member names.
+     *
+     * @param json the collection or index directory value
+     */
+    public static void catalogKeys(String json) {
+        try (JsonReader reader = new JsonReader(new StringReader(json))) {
+            readCatalogKeys(reader, 0);
+            require(reader.peek() == JsonToken.END_DOCUMENT, "Trailing catalog content");
+        } catch (IOException | IllegalStateException failure) {
+            require(false, "Invalid catalog JSON");
+        }
+    }
+
+    private static void readCatalogKeys(JsonReader reader, int depth) throws IOException {
+        require(depth <= 2, "Invalid catalog nesting");
+        Set<String> keys = new HashSet<>();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            require(keys.add(reader.nextName()), "Duplicate catalog key");
+            if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                readCatalogKeys(reader, depth + 1);
+            } else {
+                require(reader.peek() != JsonToken.BEGIN_ARRAY, "Unexpected catalog array");
+                reader.skipValue();
+            }
+        }
+        reader.endObject();
+    }
+
     /**
      * Maximum serialized UTF-8 size of one JSON field.
      */

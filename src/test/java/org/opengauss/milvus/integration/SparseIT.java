@@ -56,7 +56,7 @@ public class SparseIT {
     public final TemporaryFolder migration = new TemporaryFolder();
 
     @Test
-    public void sparseBuildRatioIsDescribedWithoutDroppingExactCandidates() {
+    public void sparseBuildRatioRejectsLossyConfigurationBeforeCreation() {
         for (IndexParam.IndexType type : new IndexParam.IndexType[] {
             IndexParam.IndexType.SPARSE_INVERTED_INDEX, IndexParam.IndexType.SPARSE_WAND
         }) {
@@ -65,8 +65,10 @@ public class SparseIT {
                 CreateCollectionReq schema = request(name);
                 schema.getIndexParams().get(0).setIndexType(type);
                 schema.getIndexParams().get(0).setExtraParams(Collections.singletonMap("drop_ratio_build", 0.2D));
+                assertThrows(OpenGaussMilvusException.class, () -> client.createCollection(schema));
+                schema.getIndexParams().get(0).setExtraParams(Collections.singletonMap("drop_ratio_build", 0D));
                 client.createCollection(schema);
-                assertEquals("0.2", client.describeIndex(
+                assertEquals("0.0", client.describeIndex(
                         io.milvus.v2.service.index.request.DescribeIndexReq.builder()
                                 .collectionName(name).indexName("embedding").build())
                         .getIndexDescByIndexName("embedding").getExtraParams().get("drop_ratio_build"));
@@ -104,14 +106,21 @@ public class SparseIT {
             sql.execute("ALTER TABLE \"" + InsertIT.physical(name) + "\" ALTER COLUMN f101_sparse"
                     + " TYPE pg_catalog.sparsevec(8) USING"
                     + " regexp_replace(f101_sparse::text,'/[0-9]+$','/8')::pg_catalog.sparsevec(8)");
+            sql.execute("UPDATE _og_milvus_collections SET definition=jsonb_set(definition::jsonb,"
+                    + "'{sql,sparseCapacity,101}', '8'::jsonb)::text WHERE name='" + name + "'");
             org.junit.Assert.assertTrue(client.upgradeSparseField(name, "embedding"));
             org.junit.Assert.assertFalse(java.nio.file.Files.exists(manifest));
             java.nio.file.Files.write(manifest, new byte[] {25});
             assertThrows(OpenGaussMilvusException.class,
                     () -> client.upgradeSparseField(name, "embedding", manifest, false));
             assertEquals(25, java.nio.file.Files.readAllBytes(manifest)[0]);
+            io.milvus.v2.service.collection.request.DescribeCollectionReq describe =
+                    io.milvus.v2.service.collection.request.DescribeCollectionReq.builder()
+                            .collectionName(name).build();
+            assertEquals(Integer.valueOf(1), client.describeCollection(describe).getSchemaVersion());
             java.nio.file.Files.delete(manifest);
             org.junit.Assert.assertTrue(client.upgradeSparseField(name, "embedding", manifest, false));
+            assertEquals(Integer.valueOf(2), client.describeCollection(describe).getSchemaVersion());
             org.junit.Assert.assertTrue(java.nio.file.Files.isRegularFile(manifest));
             if (manifest.getFileSystem().supportedFileAttributeViews().contains("posix")) {
                 assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(
@@ -120,6 +129,7 @@ public class SparseIT {
             org.junit.Assert.assertFalse(java.nio.file.Files.exists(
                     manifest.resolveSibling(manifest.getFileName().toString() + ".pending")));
             org.junit.Assert.assertFalse(client.upgradeSparseField(name, "embedding"));
+            assertEquals(Integer.valueOf(2), client.describeCollection(describe).getSchemaVersion());
             client.insert(InsertReq.builder().collectionName(name)
                     .data(Collections.singletonList(row(2, "new", "{\"99\":3}"))).build());
             java.util.SortedMap<Long, Float> probe = new java.util.TreeMap<>();
@@ -145,6 +155,8 @@ public class SparseIT {
             sql.execute("ALTER TABLE \"" + InsertIT.physical(name) + "\" ALTER COLUMN f101_sparse"
                     + " TYPE pg_catalog.sparsevec(8) USING"
                     + " regexp_replace(f101_sparse::text,'/[0-9]+$','/8')::pg_catalog.sparsevec(8)");
+            sql.execute("UPDATE _og_milvus_collections SET definition=jsonb_set(definition::jsonb,"
+                    + "'{sql,sparseCapacity,101}', '8'::jsonb)::text WHERE name='" + name + "'");
             trace.beforePrepare((connection, command) -> {
                 if (command.startsWith("ALTER TABLE ")) {
                     throw new java.sql.SQLException("injected alter failure", "XX000");
@@ -265,6 +277,41 @@ public class SparseIT {
                 org.junit.Assert.assertTrue(stored.next());
                 assertEquals("{1:1}/1000000000", stored.getString(1));
                 org.junit.Assert.assertFalse(stored.next());
+            }
+        }
+    }
+
+    @Test
+    public void nullableSparseAndBinaryKeepNullDistinctFromEmptyVectors() throws Exception {
+        for (DataType type : Arrays.asList(DataType.SparseFloatVector, DataType.BinaryVector)) {
+            String name = "nullable_" + type.name();
+            CreateCollectionReq request = request(name);
+            CreateCollectionReq.FieldSchema field = request.getCollectionSchema().getField("embedding");
+            field.setIsNullable(true);
+            if (type == DataType.BinaryVector) {
+                field.setDimension(16);
+                field.setDataType(type);
+                request.setIndexParams(Collections.singletonList(IndexParam.builder().fieldName("embedding")
+                        .indexType(IndexParam.IndexType.BIN_FLAT).metricType(IndexParam.MetricType.HAMMING).build()));
+            }
+            try (OpenGaussMilvusClient client = IntegrationSupport.client();
+                    Connection observer = IntegrationSupport.observer();
+                    Statement sql = observer.createStatement()) {
+                client.createCollection(request);
+                client.insert(InsertReq.builder().collectionName(name)
+                        .data(Arrays.asList(row(1, "null", "null"),
+                                row(2, "empty", type == DataType.BinaryVector ? "[0,0]" : "{}"))).build());
+                String columns = type == DataType.BinaryVector ? "f101 IS NULL"
+                        : "f101 IS NULL AND f101_sparse IS NULL";
+                try (java.sql.ResultSet result = sql.executeQuery("SELECT " + columns + " FROM "
+                        + InsertIT.physical(name) + " ORDER BY f100")) {
+                    org.junit.Assert.assertTrue(result.next() && result.getBoolean(1));
+                    org.junit.Assert.assertTrue(result.next() && !result.getBoolean(1));
+                }
+                java.util.Map<String, Object> entity = client.get(GetReq.builder().collectionName(name)
+                        .ids(Collections.singletonList(1L)).outputFields(Collections.singletonList("embedding"))
+                        .build()).getQueryResults().get(0).getEntity();
+                org.junit.Assert.assertNull(entity.get("embedding"));
             }
         }
     }

@@ -70,7 +70,7 @@ mvn dependency:tree -Dincludes=org.opengauss:opengauss-jdbc
 mvn -f examples/pom.xml clean verify dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
 ```
 
-运行示例前，通过环境变量注入连接地址、用户名、密码及可选初始 Schema（推荐采用交互式输入保存密码）：
+运行示例前，先按[准备根 Schema](01_QuickStart.md#准备根-schema)在目标数据库中创建专用 Schema 并确认权限。下例使用 `example_schema`。内置示例若省略 `OPENGAUSS_SCHEMA`，则须预建默认的 `milvus`。通过环境变量设置连接信息，密码可交互输入。
 
 ```bash
 export OPENGAUSS_JDBC_URL='jdbc:opengauss://db.example:5432/vectors'

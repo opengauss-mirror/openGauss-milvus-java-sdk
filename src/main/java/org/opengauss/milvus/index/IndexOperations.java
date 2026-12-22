@@ -68,7 +68,9 @@ public final class IndexOperations {
                 sql -> {
                     CollectionDefinition collection =
                             catalog.lockSharedAndRequireForUpdate(sql, request.getCollectionName());
-                    register(sql, collection, IndexSet.requested(request.getIndexParams(), collection));
+                    IndexSet registered = IndexSet.decode(catalog.indexes(sql, collection.getName()), collection);
+                    register(sql, collection, IndexSet.requested(request.getIndexParams(), collection, registered),
+                            registered);
                     return null;
                 });
     }
@@ -82,16 +84,16 @@ public final class IndexOperations {
      */
     public void createInitial(CollectionDefinition created, long identity, IndexSet requested) {
         session.run(sql -> {
-            catalog.lockNamespaceShared(sql);
+            catalog.lockStructureIfPresent(sql);
             CollectionDefinition collection = catalog.requireCreatedForUpdate(sql, created, identity, true);
-            register(sql, collection, requested);
+            IndexSet registered = IndexSet.decode(catalog.indexes(sql, collection.getName()), collection);
+            register(sql, collection, requested, registered);
             return null;
         });
     }
 
-    private void register(SqlContext sql, CollectionDefinition collection, IndexSet requested)
+    private void register(SqlContext sql, CollectionDefinition collection, IndexSet requested, IndexSet registered)
             throws SQLException {
-        IndexSet registered = IndexSet.decode(catalog.indexes(sql, collection.getName()), collection);
         acquireRegistrationLock(sql, collection, requested, registered);
         List<IndexDefinition> combined = registered.all();
         CollectionDefinition updated = collection;
@@ -115,7 +117,7 @@ public final class IndexOperations {
                 && !registered.coversVectorFields(collection)
                 && catalog.loaded(sql, collection.getName())) {
             // Older createCollection versions could publish partial load admission.
-            new PartitionCatalog(catalog).load(sql, updated, updated.partitionNames(), false);
+            catalog.replace(sql, updated.withPartitionLoading(updated.partitionNames(), false));
         }
         catalog.indexes(sql, updated.getName(), IndexSet.of(combined, updated).encode());
     }
@@ -185,7 +187,7 @@ public final class IndexOperations {
                     if (isRefresh) {
                         collection = catalog.requireForRead(sql, name);
                     } else {
-                        catalog.lockNamespaceShared(sql);
+                        catalog.lockStructureIfPresent(sql);
                         collection = created == null
                                 ? catalog.requireForUpdate(sql, name)
                                 : catalog.requireCreatedForUpdate(sql, created, identity, false);
@@ -199,7 +201,7 @@ public final class IndexOperations {
                     IndexSet.decode(catalog.indexes(sql, collection.getName()), collection)
                             .verifyForLoad(sql, catalog, collection);
                     if (!isRefresh) {
-                        partitions.load(sql, collection, collection.partitionNames(), true);
+                        catalog.replace(sql, collection.withPartitionLoading(collection.partitionNames(), true));
                     }
                     return null;
                 });
@@ -215,8 +217,7 @@ public final class IndexOperations {
                 sql -> {
                     CollectionDefinition collection =
                             catalog.lockSharedAndRequireForUpdate(sql, name);
-                    new org.opengauss.milvus.partition.PartitionCatalog(catalog)
-                            .load(sql, collection, collection.partitionNames(), false);
+                    catalog.replace(sql, collection.withPartitionLoading(collection.partitionNames(), false));
                     return null;
                 });
     }

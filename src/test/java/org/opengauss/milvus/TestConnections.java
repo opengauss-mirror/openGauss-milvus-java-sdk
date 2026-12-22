@@ -267,23 +267,24 @@ public final class TestConnections {
             Connection raw, String sql, String secondDb, String secondSchema, boolean isStrictPureSelect)
             throws SQLException {
         if (isStrictPureSelect && (sql.contains("pg_advisory_xact_lock")
-                || (sql.startsWith("LOCK TABLE ") && sql.contains("_og_milvus_java_databases"))
+                || (sql.startsWith("LOCK TABLE ") && sql.contains("_og_milvus_databases"))
                 || sql.contains("CREATE TABLE "))) {
             throw new AssertionError("DatabaseCatalog.resolve must be pure SELECT: " + sql);
         }
         if (sql.contains("c.relkind, obj_description(c.oid,'pg_class')")) {
             return raw.prepareStatement(
-                    "SELECT 'r', 'openGauss Milvus Java database catalog format 1'"
+                    "SELECT 'r', 'og_milvus:v1:catalog:databases'"
                             + " WHERE ? IS NOT NULL AND ? IS NOT NULL");
         }
-        if (sql.contains("SELECT schema_name FROM ") && sql.contains("_og_milvus_java_databases")) {
+        if (sql.contains("SELECT physical_schema FROM ") && sql.contains("_og_milvus_databases")) {
             return raw.prepareStatement(
                     "SELECT CASE WHEN ? = '" + secondDb + "' THEN '" + secondSchema + "' ELSE '' END");
         }
         if (sql.contains("obj_description(oid,'pg_namespace')")) {
             return raw.prepareStatement(
                     "SELECT CASE WHEN ? = '" + secondSchema
-                            + "' THEN 'openGauss Milvus Java logical database format 1' ELSE NULL END");
+                            + "' THEN 'og_milvus:v1:database:"
+                            + secondSchema.substring("_og_db_".length()) + "' ELSE NULL END");
         }
         return DELEGATE;
     }

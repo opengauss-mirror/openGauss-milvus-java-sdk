@@ -33,8 +33,8 @@ import java.util.function.Supplier;
  * @since 0.1.0
  */
 public final class AliasCatalog {
-    private static final String NAME = "_og_milvus_java_aliases";
-    private static final String MARKER = "openGauss Milvus Java alias catalog format 1";
+    private static final String NAME = "_og_milvus_aliases";
+    private static final String MARKER = "og_milvus:v1:catalog:aliases";
     private static final PersistentCatalog.DirectorySpec ALIAS_DIRECTORY =
             new PersistentCatalog.DirectorySpec(
                     NAME,
@@ -66,8 +66,9 @@ public final class AliasCatalog {
             sql.update(
                     "CREATE TABLE "
                             + directory()
-                            + " (alias_name VARCHAR(255) PRIMARY KEY, target_table VARCHAR(63) NOT"
-                            + " NULL)");
+                            + " (alias TEXT PRIMARY KEY, collection_physical TEXT NOT NULL REFERENCES "
+                            + PersistentCatalog.quote(schema.get())
+                            + "._og_milvus_collections(physical_name) ON DELETE CASCADE)");
             sql.update("COMMENT ON TABLE " + directory() + " IS '" + MARKER + "'");
         }
     }
@@ -86,12 +87,12 @@ public final class AliasCatalog {
         }
         Optional<String> result =
                 sql.query(
-                        "SELECT target_table FROM " + directory() + " WHERE alias_name=?",
+                        "SELECT collection_physical FROM " + directory() + " WHERE alias=?",
                         rows -> rows.next() ? Optional.of(rows.getString(1)) : Optional.empty(),
                         Collections.singletonList(alias));
         if (result.isPresent()) {
             Checks.require(
-                    result.get().matches("_og_mj_[a-f0-9]{32}"), "Invalid alias target identity");
+                    result.get().matches("_og_data_[a-f0-9]{32}"), "Invalid alias target identity");
         }
         return result;
     }
@@ -112,13 +113,13 @@ public final class AliasCatalog {
         if (isAlter) {
             Checks.require(existing.isPresent(), "Alias does not exist");
             sql.update(
-                    "UPDATE " + directory() + " SET target_table=? WHERE alias_name=?",
+                    "UPDATE " + directory() + " SET collection_physical=? WHERE alias=?",
                     Arrays.asList(table, alias));
         } else if (existing.isPresent()) {
             Checks.require(table.equals(existing.get()), "Alias belongs to another collection");
         } else {
             sql.update(
-                    "INSERT INTO " + directory() + " (alias_name,target_table) VALUES (?,?)",
+                    "INSERT INTO " + directory() + " (alias,collection_physical) VALUES (?,?)",
                     Arrays.asList(alias, table));
         }
     }
@@ -136,9 +137,9 @@ public final class AliasCatalog {
             return new ArrayList<>();
         }
         return sql.query(
-                "SELECT alias_name FROM "
+                "SELECT alias FROM "
                         + directory()
-                        + " WHERE target_table=? ORDER BY alias_name",
+                        + " WHERE collection_physical=? ORDER BY alias",
                 rows -> {
                     List<String> result = new ArrayList<>();
                     while (rows.next()) {
@@ -159,7 +160,7 @@ public final class AliasCatalog {
     public void remove(SqlContext sql, String alias) throws SQLException {
         if (isPresent(sql)) {
             sql.update(
-                    "DELETE FROM " + directory() + " WHERE alias_name=?",
+                    "DELETE FROM " + directory() + " WHERE alias=?",
                     Collections.singletonList(alias));
         }
     }

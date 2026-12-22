@@ -40,7 +40,7 @@
 
 - **命名规则**：集合、逻辑库、分区与别名名称为 1..255 个 ASCII 字母/数字/下划线且首字符非数字；新建集合与新增字段的全部字段名为 1..63 个 UTF-8 字节，须以 Unicode 字母开头（不含 `_`）、后续允许 Unicode 字母/数字/`_`，不含 NUL 字符，且不得命中 11 个不区分大小写的过滤保留字（`and`/`or`/`not`/`in`/`like`/`is`/`null`/`none`/`true`/`false`/`exists`），已存在历史集合字段的读取与维护不受影响；单集合最多 64 个字段（包含 1 个 `Int64`/`VarChar` 主键及 1..4 个向量字段）；`VarChar.maxLength` 为 1..65535 字节。
 - **一致性级别**：接受 `STRONG`、`SESSION`、`BOUNDED`、`EVENTUALLY`，均基于 openGauss 数据库事务可见性实现。
-- **数据类型与向量边界**：支持常规标量（含 `nullable` 与 `default`）、`JSON`、`ARRAY`、动态字段（`enableDynamicField`），以及 `FloatVector`、`Float16Vector`、`BFloat16Vector`、`BinaryVector`、`SparseFloatVector`（坐标 `0..999,999,999`、每向量最多 16,000 条目）与 `BM25` 生成字段。详细编解码规则见 [Milvus 对象转换规则](12_Milvus_Object_Conversion_Rules.md)。
+- **数据类型与向量边界**：支持常规标量（含 `nullable` 与 `default`）、`JSON`、`ARRAY`、动态字段（`enableDynamicField`），以及 `FloatVector`、`Float16Vector`、`BFloat16Vector`、`BinaryVector`、`SparseFloatVector`（每向量最多 32,768 个坐标，其中最多 16,000 个非零项，坐标从 0 起且小于共享集合中该字段的容量）与 `BM25` 生成字段。详细编解码规则见 [Milvus 对象转换规则](12_Milvus_Object_Conversion_Rules.md)。
 - **暂不支持范围**：不提供 V1 客户端、RBAC 权限管理、分区键（Partition Key）、资源组、集群复制管理、跨逻辑库集合重命名、无界流式搜索（旧版 `searchIterator`）及异步写入接口。未支持请求字段若传入非默认值，SDK 将以 `INVALID_PARAMS` 拒绝。
 
 ## 使用差异说明

@@ -39,12 +39,13 @@ public final class PartitionScope {
         if (!collection.hasPartitionStorage() || names.isEmpty()) {
             predicate = "TRUE";
             parameters = Collections.emptyList();
+        } else if (names.size() == 1) {
+            predicate = "\"_og_partition\" IN (?)";
+            parameters = Collections.singletonList(names.get(0));
         } else {
-            predicate =
-                    "\"__partition\" IN ("
-                            + String.join(",", Collections.nCopies(names.size(), "?"))
-                            + ")";
-            parameters = Collections.unmodifiableList(new ArrayList<>(names));
+            // Checks.name excludes commas. Keep one binding even for large peer catalogs.
+            predicate = "\"_og_partition\" = ANY(pg_catalog.string_to_array(?::text, ','))";
+            parameters = Collections.singletonList(String.join(",", names));
         }
     }
 

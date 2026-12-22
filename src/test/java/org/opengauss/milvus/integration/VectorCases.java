@@ -148,7 +148,7 @@ final class VectorCases {
             f.client.createIndex(CreateIndexReq.builder().collectionName(f.name).indexParams(
                                     Collections.singletonList(IndexParam.builder().fieldName("v").indexType(algorithm)
                                                     .metricType(IndexParam.MetricType.IP).extraParams(
-                                                            Collections.singletonMap("drop_ratio_build", 0.2))
+                                                            Collections.singletonMap("drop_ratio_build", 0.0))
                                                     .build())).build());
             f.load();
             SortedMap<Long, Float> first = sparse(7, 2);

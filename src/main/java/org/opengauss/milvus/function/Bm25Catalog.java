@@ -34,7 +34,12 @@ import java.util.Optional;
  * @since 0.1.0
  */
 public final class Bm25Catalog {
-    private static final String MARKER = "opengauss-milvus-java-bm25:1:";
+    private static String marker(CollectionDefinition collection, String kind) {
+        Bm25Function function = collection.bm25().get();
+        return "og_milvus:v1:bm25_" + kind + ":" + collection.getTableName().substring(9)
+                + ":" + collection.field(function.getInputName()).getFieldId()
+                + ":" + collection.field(function.getOutputName()).getFieldId();
+    }
 
     private final PersistentCatalog catalog;
 
@@ -110,13 +115,12 @@ public final class Bm25Catalog {
         sql.update(
                 "CREATE TABLE "
                         + table(collection)
-                        + " (\"__row_id\" BIGINT PRIMARY KEY,\"__text\" TEXT NOT NULL)");
+                        + " (\"_og_row_id\" BIGINT PRIMARY KEY,\"_og_text\" TEXT NOT NULL)");
         sql.update(
                 "COMMENT ON TABLE "
                         + table(collection)
                         + " IS '"
-                        + MARKER
-                        + name(collection)
+                        + marker(collection, "corpus")
                         + "'");
         copyLiveRows(sql, collection);
         sql.update(
@@ -124,13 +128,12 @@ public final class Bm25Catalog {
                         + PersistentCatalog.quote(index.getPhysicalName())
                         + " ON "
                         + table(collection)
-                        + " USING bm25 (\"__text\")");
+                        + " USING bm25 (\"_og_text\") WITH (dict_path='DEFAULT')");
         sql.update(
                 "COMMENT ON INDEX "
                         + catalog.relation(index.getPhysicalName())
                         + " IS '"
-                        + MARKER
-                        + index.getPhysicalName()
+                        + marker(collection, "index")
                         + "'");
         verify(sql, collection, index);
     }
@@ -155,14 +158,20 @@ public final class Bm25Catalog {
                     + " pg_catalog.pg_class c ON c.oid=i.indexrelid JOIN pg_catalog.pg_namespace n"
                     + " ON n.oid=c.relnamespace JOIN pg_catalog.pg_am a ON a.oid=c.relam JOIN"
                     + " pg_catalog.pg_attribute f ON f.attrelid=i.indrelid AND f.attnum=i.indkey[0]"
-                    + " WHERE n.nspname=? AND c.relname=? AND i.indrelid=?::regclass",
+                    + " JOIN pg_catalog.pg_opclass o ON o.oid=i.indclass[0]"
+                    + " WHERE n.nspname=? AND c.relname=? AND i.indrelid=?::regclass"
+                    + " AND o.opcname='bm25_text_ops' AND c.reloptions::text='{dict_path=DEFAULT}'"
+                    + " AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indisready"
+                    + " AND EXISTS (SELECT 1 FROM pg_catalog.pg_index p"
+                    + " WHERE p.indrelid=i.indrelid AND p.indisprimary AND p.indisvalid"
+                    + " AND p.indnatts=1 AND p.indkey[0]=1)",
                 rows -> {
                     Checks.require(rows.next(), "Native BM25 index is missing");
                     long id = rows.getLong(1);
                     Checks.require(
-                            (MARKER + index.getPhysicalName()).equals(rows.getString(2))
+                            marker(collection, "index").equals(rows.getString(2))
                                     && "bm25".equals(rows.getString(3))
-                                    && "__text".equals(rows.getString(4))
+                                    && "_og_text".equals(rows.getString(4))
                                     && rows.getInt(5) == 1
                                     && rows.getBoolean(6)
                                     && !rows.next(),
@@ -180,8 +189,8 @@ public final class Bm25Catalog {
                         + " attnum",
                 rows -> {
                     Checks.require(
-                            column(rows, "__row_id", "bigint")
-                                    && column(rows, "__text", "text")
+                            column(rows, "_og_row_id", "bigint")
+                                    && column(rows, "_og_text", "text")
                                     && !rows.next(),
                             "BM25 corpus columns are invalid");
                     return Boolean.TRUE;
@@ -256,6 +265,7 @@ public final class Bm25Catalog {
         if (registered.isPresent() && hasOwnedCorpus(sql, collection)) {
             sql.update("LOCK TABLE " + table(collection) + " IN ACCESS EXCLUSIVE MODE");
             if (hasOwnedCorpus(sql, collection)) {
+                verify(sql, collection, registered.get());
                 catalog.checkDrop(sql, table(collection));
                 sql.update("DROP TABLE IF EXISTS " + table(collection) + " RESTRICT");
             }
@@ -274,7 +284,7 @@ public final class Bm25Catalog {
                     }
                     boolean isOwned =
                             "r".equals(rows.getString(1))
-                                    && (MARKER + name(collection)).equals(rows.getString(2))
+                                    && marker(collection, "corpus").equals(rows.getString(2))
                                     && !rows.next();
                     Checks.require(isOwned, "BM25 corpus ownership is invalid");
                     return Boolean.TRUE;
@@ -300,11 +310,11 @@ public final class Bm25Catalog {
         sql.update(
                 "INSERT INTO "
                         + table(collection)
-                        + " SELECT \"__row_id\","
+                        + " SELECT \"_og_row_id\","
                         + source
                         + "::text FROM "
                         + catalog.table(collection)
-                        + " WHERE NOT \"__deleted\" AND "
+                        + " WHERE NOT \"_og_deleted\" AND "
                         + source
                         + " IS NOT NULL");
     }

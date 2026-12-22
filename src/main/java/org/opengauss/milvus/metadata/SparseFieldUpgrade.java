@@ -128,6 +128,7 @@ public final class SparseFieldUpgrade {
                 : catalog.lockStorageForDdlAndReadIdentity(sql, collection);
         RelationSnapshot before = relation(sql, catalog.table(collection), identity);
         long oldCapacity = sparseCapacity(before, field);
+        Checks.require(oldCapacity == field.sparseCapacity(), "Sparse capacity differs from directory");
         if (oldCapacity == TARGET_CAPACITY) {
             return false;
         }
@@ -150,7 +151,9 @@ public final class SparseFieldUpgrade {
             migration.put("newCapacity", TARGET_CAPACITY);
             migration.put("before", before);
             writeManifest(state, encodeManifest(migration));
-            rebuildSparseField(sql, collection, field, physicalIndex, toRebuild);
+            CollectionDefinition expanded = collection.expanded(field);
+            rebuildSparseField(sql, expanded, expanded.field(state.fieldName), physicalIndex, toRebuild);
+            catalog.replace(sql, expanded);
         }
         return true;
     }

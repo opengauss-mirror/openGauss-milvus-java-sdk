@@ -22,10 +22,9 @@ import java.util.Map;
 /** SQL identity and layout state, independent of the logical Milvus schema. */
 final class SqlCollectionMetadata {
     String tableName;
-    boolean hasStorageMarker;
+    Map<String, Integer> sparseCapacity = new LinkedHashMap<>();
     long collectionId;
     ConsistencyLevel consistency;
-    boolean hasVisibility;
     int nextFieldId;
     int schemaRevision;
     Map<String, Boolean> partitions;
@@ -33,10 +32,9 @@ final class SqlCollectionMetadata {
     SqlCollectionMetadata copy() {
         SqlCollectionMetadata value = new SqlCollectionMetadata();
         value.tableName = tableName;
-        value.hasStorageMarker = hasStorageMarker;
+        value.sparseCapacity.putAll(sparseCapacity);
         value.collectionId = collectionId;
         value.consistency = consistency;
-        value.hasVisibility = hasVisibility;
         value.nextFieldId = nextFieldId;
         value.schemaRevision = schemaRevision;
         value.partitions = partitions == null ? null : new LinkedHashMap<>(partitions);

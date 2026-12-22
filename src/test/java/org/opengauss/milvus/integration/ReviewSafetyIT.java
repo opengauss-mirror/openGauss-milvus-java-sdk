@@ -215,7 +215,7 @@ public class ReviewSafetyIT {
             assertEquals(1L, scalar(sql,
                     "SELECT count(*) FROM pg_class WHERE oid='review_external_ann'::regclass"));
             String table = InsertIT.physical(name);
-            sql.execute("CREATE INDEX review_external_attached ON " + quote(table) + " (__row_id)");
+            sql.execute("CREATE INDEX review_external_attached ON " + quote(table) + " (_og_row_id)");
             sql.execute("CREATE TABLE review_ann_independent (value INTEGER)");
             sql.execute("INSERT INTO review_ann_independent VALUES (19)");
             client.dropCollection(drop);
@@ -236,7 +236,7 @@ public class ReviewSafetyIT {
             String storage = InsertIT.physical(name);
             String corpus = storage + "_bm25";
             assertEquals(3L, scalar(sql, "SELECT count(*) FROM " + quote(storage)));
-            sql.execute("CREATE INDEX review_external_btree ON " + quote(corpus) + " (__row_id)");
+            sql.execute("CREATE INDEX review_external_btree ON " + quote(corpus) + " (_og_row_id)");
             client.insert(InsertReq.builder().collectionName(name).data(Collections.singletonList(
                     FusionCases.legacyTextRow(9L, "external guard"))).build());
             assertEquals(4L, scalar(sql, "SELECT count(*) FROM " + quote(storage)));

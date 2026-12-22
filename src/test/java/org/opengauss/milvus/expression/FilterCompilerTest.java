@@ -307,7 +307,7 @@ public class FilterCompilerTest {
         SqlFilter dynamicNegated = FilterCompiler.compile(
                 definition, "NOT (EXISTS tag)", Collections.emptyMap());
         assertEquals(
-                "(NOT COALESCE(pg_catalog.jsonb_typeof((\"__dynamic\" -> ?)) <> 'null', FALSE))",
+                "(NOT COALESCE(pg_catalog.jsonb_typeof((\"_og_dynamic\" -> ?)) <> 'null', FALSE))",
                 dynamicNegated.sql());
         assertEquals(Collections.singletonList("tag"), dynamicNegated.parameters());
     }

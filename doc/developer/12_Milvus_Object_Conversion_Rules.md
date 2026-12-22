@@ -74,7 +74,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 
 | 向量字段类型 | 插入格式（`JsonObject` 值） | 查询请求向量对象 | 投影返回 | 存储精度说明 |
 | --- | --- | --- | --- | --- |
-| `Float16Vector` | 长度为 `dimension * 2` 的小端 IEEE FP16 字节 JSON 数组 | `Float16Vec`（或 `FloatVec`） | 独立 `ByteBuffer` | 按半精度 `halfvec(dimension)` 存储 |
+| `Float16Vector` | 长度为 `dimension * 2` 的小端 IEEE FP16 字节 JSON 数组 | `Float16Vec`（或 `FloatVec`） | 独立 `ByteBuffer` | 解码为 `vector(dimension)`，高维 HNSW 使用 halfvec 表达式 |
 | `BFloat16Vector` | 长度为 `dimension * 2` 的小端 BF16 字节 JSON 数组 | `BFloat16Vec`（或 `FloatVec`） | 独立 `ByteBuffer` | 保留 BF16 量化与动态范围 |
 
 - **构建与解码建议**：写入前请先使用官方 `Float16Utils.f32VectorToFp16Buffer` / `f32VectorToBf16Buffer` 将浮点数组转换为小端字节，再序列化为字节数组；读取返回小端 `ByteBuffer`，如需还原为 `List<Float>` 可调用 `Float16Utils.fp16BufferToVector` / `bf16BufferToVector`（注意上述官方工具会重置 buffer 的 position，如需保留请传入 `buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)`）。
@@ -84,7 +84,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 
 ## 二进制向量
 
-- `BinaryVector` 的 `dimension` 按**比特位数**设置（范围 `8..32768` 且须为 `8` 的倍数）。
+- `BinaryVector` 的 `dimension` 按**比特位数**设置，须为 8 的倍数。Java 创建时范围为 `8..32768`，读取共享集合时支持至 83,886,080 位。物理二进制索引上限为 64,000 位。共享集合中的 FP16 和 BF16 字段可以为空。
 - 插入时需传入长度为 `dimension / 8` 的字节 JSON 数组，每字节按高位到低位展开存储，读取与搜索投影时按原始字节序列还原为独立 `ByteBuffer`（完整保留前导零与符号位）。
 - 搜索时传入 `new BinaryVec(byte[])` 或 `ByteBuffer`。完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)。
 
@@ -93,7 +93,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 ## 稀疏向量的坐标与显式零项
 
 - **格式与容量限制**：`SparseFloatVector` 在 Schema 中不设置 `dimension`。写入时传入键为 0 基坐标字符串、值为权重的 JSON 对象（例如 `{"0": 1, "2": -2, "7": 0}`）；搜索时传入 `new SparseFloatVec(SortedMap<Long, Float>)`。
-- **边界约束**：每条稀疏向量最多包含 `16,000` 个条目，支持 `0` 基整数坐标范围 `0..999,999,999`，所有权重必须为有限浮点数（允许正负值）。坐标超出上述范围或包含非有限值会在写入前拒绝。
+- **边界约束**：每条稀疏向量最多包含 `32,768` 个坐标（含显式零），其中最多 `16,000` 个非零项。坐标从 0 起，必须小于共享集合中该字段的实际容量（默认 10 亿），所有权重必须为有限浮点数（允许正负值）。坐标超出上述范围或包含非有限值会在写入前拒绝。
 - **显式零值保留**：SDK 在存储和读取时完整保留输入中的显式零值条目（如上述坐标 `7`）；进行精确 IP 或稀疏检索时，零值项不影响正负内积计算结果。投影读取返回 `SortedMap<Long, Float>`。完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)。
 
 ---

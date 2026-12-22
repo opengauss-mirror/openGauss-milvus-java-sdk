@@ -17,7 +17,6 @@ package org.opengauss.milvus;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -52,7 +51,21 @@ public class LockMatrixAndRootSchemaTest {
         JdbcConnectionConfig omitted = JdbcConnectionConfig.builder()
                 .url("jdbc:opengauss://localhost:5432/demo")
                 .build();
-        assertNull(omitted.getRootSchema());
+        assertEquals("milvus", omitted.getRootSchema());
+        assertEquals("milvus", JdbcConnectionConfig.builder()
+                .url("jdbc:opengauss://localhost:5432/bench-currentSchema=shadow").build().getRootSchema());
+        JdbcConnectionConfig path = JdbcConnectionConfig.builder().url("jdbc:opengauss://localhost:5432/demo")
+                .driverProperty("currentSchema", "app,public").build();
+        org.junit.Assert.assertNull(path.getRootSchema());
+        for (String option : Arrays.asList("-c search_path=tenant", "-csearch_path=tenant",
+                "-c statement_timeout=1000 --search-path=tenant")) {
+            JdbcConnectionConfig.Builder builder = JdbcConnectionConfig.builder().url(omitted.getUrl())
+                    .driverProperty("options", option);
+            org.junit.Assert.assertNull(builder.build().getRootSchema());
+            assertEquals("explicit", builder.rootSchema("explicit").build().getRootSchema());
+        }
+        assertEquals("milvus", JdbcConnectionConfig.builder().url(omitted.getUrl())
+                .driverProperty("options", "-c application_name=search_path=shadow").build().getRootSchema());
 
         String maxAscii = repeat('a', 63);
         for (String valid : Arrays.asList("ro_test", "_internal", "schema$1", "模式_1", maxAscii)) {
@@ -120,7 +133,7 @@ public class LockMatrixAndRootSchemaTest {
 
             AliasCatalog aliases = catalog.aliases();
             assertFalse(session.run(sql -> aliases.target(sql, "any_alias")).isPresent());
-            assertTrue(session.run(sql -> aliases.names(sql, "_og_mj_0123456789abcdef0123456789abcdef")).isEmpty());
+            assertTrue(session.run(sql -> aliases.names(sql, "_og_data_0123456789abcdef0123456789abcdef")).isEmpty());
 
             for (String sql : executedSql) {
                 String upper = sql.toUpperCase(Locale.ROOT);
@@ -144,8 +157,8 @@ public class LockMatrixAndRootSchemaTest {
             CollectionDefinition collection = CollectionDefinition.fromRequest(CreateCollectionReq.builder()
                     .collectionName("items").dimension(2).idType(DataType.VarChar).maxLength(64).autoID(true).build());
             String table = catalog.table(collection);
-            String comment = "COMMENT ON TABLE " + table + " IS 'openGauss Milvus Java storage "
-                    + collection.getTableName();
+            String comment = "COMMENT ON TABLE " + table + " IS 'og_milvus:v1:collection:"
+                    + collection.getTableName().substring(9);
             session.run(sql -> {
                 catalog.lockStructureForCreate(sql);
                 catalog.add(sql, collection);
@@ -168,6 +181,8 @@ public class LockMatrixAndRootSchemaTest {
                 sql.update("CREATE TABLE " + table + " (id INT)");
                 return sql.update(comment + ":42'");
             });
+            assertThrows(OpenGaussMilvusException.class, () -> operations.drop("items"));
+            session.run(sql -> catalog.markStorageAndReadIdentity(sql, collection));
             operations.drop("items");
             assertTrue(session.run(catalog::names).isEmpty());
             session.run(sql -> {
@@ -202,14 +217,24 @@ public class LockMatrixAndRootSchemaTest {
         if (sql.contains("pg_advisory_xact_lock")) {
             return "SELECT ?, ?";
         }
-        if (sql.startsWith("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class")) {
+        if (sql.startsWith("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c")) {
             return "SELECT EXISTS(SELECT 1" + tables + ")";
         }
         if (sql.startsWith("LOCK TABLE ")) {
             return "UPDATE " + sql.split(" ")[2] + " SET id=id WHERE FALSE";
         }
+        if (sql.startsWith("SELECT attname,pg_catalog.format_type")) {
+            return "SELECT * FROM (VALUES ('_og_row_id','bigint',true),('_og_deleted','boolean',true),"
+                    + "('_og_dynamic','jsonb',true),('_og_partition','text',true),"
+                    + "('f100','text',true),('f101','vector(2)',true)) WHERE ? IS NOT NULL";
+        }
+        if (sql.contains("pg_catalog.pg_class s JOIN pg_catalog.pg_depend")) {
+            return "SELECT ? IS NOT NULL AND ? IS NOT NULL AND ? IS NOT NULL AND ? IS NOT NULL";
+        }
         if (sql.startsWith("SELECT oid::bigint")) {
-            return "SELECT 99 WHERE ? IS NOT NULL";
+            return sql.contains("obj_description")
+                    ? "SELECT 99 FROM INFORMATION_SCHEMA.TABLES WHERE ? IS NOT NULL AND REMARKS=?"
+                    : "SELECT 99 WHERE ? IS NOT NULL";
         }
         if (sql.contains("pg_catalog.obj_description(c.oid,'pg_class')")) {
             return "SELECT REMARKS" + tables;

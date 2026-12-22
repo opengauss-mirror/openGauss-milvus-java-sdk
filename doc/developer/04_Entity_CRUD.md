@@ -19,7 +19,7 @@ InsertResp result = client.insert(InsertReq.builder()
 ```
 
 - **结果返回**：`result.getInsertCnt()` 为写入行数，`result.getPrimaryKeys()` 按输入行顺序返回全部主键（含重复键，不做去重），且不会修改调用方传入的原 `JsonObject` 对象。
-- **重复主键语义**：`insert` 不会覆盖已有同主键实体，同一主键的多次写入在物理存储中保留独立版本；`get` 与 `query` 默认返回每个逻辑主键的最新版本，而 `getCollectionStats` 统计的是全部物理历史版本数。
+- **重复主键语义**：`insert` 不会覆盖已有同主键实体，同一主键的多次写入在物理存储中保留独立版本；`get` 返回每个主键的最新有效版本，`query` 返回每个主键符合条件的最新有效版本，而 `getCollectionStats` 统计的是全部物理历史版本数。
 
 ### `InsertReq` 参数规范
 
@@ -68,7 +68,7 @@ Object generatedKey = result.getPrimaryKeys().get(0);
 
 `new WriteOptions("auto", 512, 8 * 1024 * 1024, 256L * 1024 * 1024, 100)`
 
-- **模式选择（`auto` / `off`）**：当启用 `auto` 且批量行数达到阈值（默认 `>= 512` 行）、帧大小在上限以内，且具备临时表/权限条件时，SDK 会在同一事务内使用 `COPY BINARY` 二进制流高效导入（在 openGauss A/PG 双模式下均完整保留空字符串 `""`）；小批量写入或配置 `"off"` 时，自动走分批多行参数化 `INSERT`（每批行数取 `min(500, floor(32767 / 列数))`，通过 `ordinal + ORDER BY` 与 `"__row_id"` 排序严格保持输入行序返回主键）。
+- **模式选择（`auto` / `off`）**：当启用 `auto` 且批量行数达到阈值（默认 `>= 512` 行）、帧大小在上限以内，且具备临时表/权限条件时，SDK 会在同一事务内使用 `COPY BINARY` 二进制流高效导入（在 openGauss A/PG 双模式下均完整保留空字符串 `""`）；小批量写入或配置 `"off"` 时，自动走分批多行参数化 `INSERT`（每批行数取 `min(500, floor(32767 / 列数))`，通过 `ordinal + ORDER BY` 与 `"_og_row_id"` 排序严格保持输入行序返回主键）。
 - **填充因子（`fillfactor`）**：最后一位参数（取值 `50..100`）用于新创建集合底层存储表的页面预留空间比例设置，已建集合保持原有设置不变。
 
 ## 删除数据（`delete`）与清空集合（`truncateCollection`）
@@ -140,4 +140,4 @@ UpsertResp result = client.upsert(UpsertReq.builder()
 | `Rows may only contain declared non-AutoID fields` | 检查是否传入了未开启 `enableDynamicField` 的多余字段，或为 `autoID=true` 的主键手动传了值 |
 | `VarChar exceeds maxLength bytes` | 字符长度按 UTF-8 字节计算（如中文通常占 3 字节），请适当扩大字段 `maxLength` |
 | `FloatVector dimension mismatch` | 核对每行向量长度是否与 Schema 声明的 `dimension` 完全一致 |
-| 插入 2 条同主键记录但 `query` 只返回 1 条 | `insert` 允许同一主键多个版本并存，`get`/`query` 默认只返回最新可见版本 |
+| 插入 2 条同主键记录但 `query` 只返回 1 条 | `insert` 允许同一主键多个版本并存，`get` 取最新有效版本，`query` 取符合条件的最新有效版本 |

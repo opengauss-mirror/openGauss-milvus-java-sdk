@@ -48,14 +48,14 @@ final class RowSelection {
         String key = PersistentCatalog.quote(collection.primary().column());
         return "SELECT " + projection.columns()
                 + " FROM (SELECT storage.*, row_number() OVER (PARTITION BY " + key
-                + " ORDER BY \"__row_id\" DESC) AS \"__version_rank\" FROM "
+                + " ORDER BY \"_og_row_id\" DESC) AS \"__version_rank\" FROM "
                 + catalog.table(collection) + " storage WHERE " + predicate
-                + ") latest WHERE \"__version_rank\"=1 AND (" + filter + ")"
+                + " AND (" + filter + ")) latest WHERE \"__version_rank\"=1"
                 + " ORDER BY " + key + " LIMIT NULLIF(?,-1) OFFSET ?";
     }
 
     static String visible(CollectionDefinition collection) {
-        return "NOT \"__deleted\"";
+        return "NOT \"_og_deleted\"";
     }
 
     static void retire(SqlContext sql, PersistentCatalog catalog, CollectionDefinition collection,
@@ -63,7 +63,7 @@ final class RowSelection {
         Checks.require(
                 parameters.size() <= MAX_RETIREMENT_PARAMETERS,
                 "Retirement binding budget exceeded");
-        sql.update("UPDATE " + catalog.table(collection) + " SET \"__deleted\"=TRUE WHERE "
+        sql.update("UPDATE " + catalog.table(collection) + " SET \"_og_deleted\"=TRUE WHERE "
                 + visible(collection) + " AND (" + predicate + ")", parameters);
     }
 
@@ -78,7 +78,14 @@ final class RowSelection {
         for (Object id : ids) {
             parameters.add(primaryValue(primary, id));
         }
-        return PersistentCatalog.quote(primary.column())
+        String column = PersistentCatalog.quote(primary.column());
+        if (primary.getType() == DataType.VarChar && ids.size() <= 1000) {
+            parameters.addAll(ids);
+            return "(pg_catalog.md5(" + column + ") IN ("
+                    + String.join(",", Collections.nCopies(ids.size(), "pg_catalog.md5(?::text)"))
+                    + ") AND " + column + " IN (" + String.join(",", Collections.nCopies(ids.size(), "?")) + "))";
+        }
+        return column
                 + " IN ("
                 + String.join(",", Collections.nCopies(ids.size(), "?"))
                 + ")";

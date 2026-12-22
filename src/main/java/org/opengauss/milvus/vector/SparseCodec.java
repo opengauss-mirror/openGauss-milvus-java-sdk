@@ -31,9 +31,13 @@ import java.util.TreeMap;
 
 /** Preserves sparse zero entries separately from the finite-capacity exact SQL vector. */
 final class SparseCodec {
+    static final int MAX_COORDINATES = 32768;
+    static final long MAX_PROJECTED_BYTES = MAX_COORDINATES * 64L;
+
     private SparseCodec() {}
 
     static SortedMap<Long, Float> decode(FieldDefinition field, String text) {
+        Checks.require(text.length() <= MAX_PROJECTED_BYTES, "Sparse JSON exceeds the projection budget");
         return values(field, JsonParser.parseString(text));
     }
 
@@ -42,30 +46,37 @@ final class SparseCodec {
     }
 
     static void encodeColumns(FieldDefinition field, JsonElement value, List<Object> columns) {
+        if (field.isNullable() && (value == null || value.isJsonNull())) {
+            columns.add(null);
+            columns.add(null);
+            return;
+        }
         Checks.require(value != null && !value.isJsonNull(), "A required field has no value or default");
         SortedMap<Long, Float> parsed = values(field, value);
         columns.add(json(parsed));
-        columns.add(sql(parsed));
+        columns.add(sql(field, parsed));
     }
 
     private static String json(SortedMap<Long, Float> values) {
         return JsonUtils.toJson(values);
     }
 
-    private static String sql(SortedMap<Long, Float> parsed) {
+    private static String sql(FieldDefinition field, SortedMap<Long, Float> parsed) {
         List<String> entries = new ArrayList<>();
         for (Map.Entry<Long, Float> entry : parsed.entrySet()) {
             if (entry.getValue() != 0F) {
                 entries.add((entry.getKey() + 1L) + ":" + entry.getValue());
             }
         }
-        return "{" + String.join(",", entries) + "}/1000000000";
+        Checks.require(entries.size() <= 16000, "Sparse fields allow at most 16000 nonzero entries");
+        return "{" + String.join(",", entries) + "}/" + field.sparseCapacity();
     }
 
-    static String query(Object value) {
+    static String query(FieldDefinition field, Object value) {
         Checks.require(value instanceof SortedMap, "Sparse query requires a SortedMap<Long,Float>");
         SortedMap<?, ?> map = SortedMap.class.cast(value);
-        Checks.require(map.size() <= 16000, "Sparse query allows at most 16000 entries");
+        Checks.require(map.size() <= MAX_COORDINATES, "Too many sparse coordinates");
+
         SortedMap<Long, Float> canonical = new TreeMap<>();
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             Checks.require(
@@ -77,39 +88,28 @@ final class SparseCodec {
         }
         for (long key : canonical.keySet()) {
             Checks.require(
-                    key >= 0 && key < 1000000000L,
+                    key >= 0 && key < field.sparseCapacity(),
                     "Sparse coordinate or value exceeds supported capacity");
         }
-        return sql(canonical);
+        return sql(field, canonical);
     }
 
     private static SortedMap<Long, Float> values(FieldDefinition field, JsonElement value) {
-        Checks.require(
-                value != null && value.isJsonObject() && value.getAsJsonObject().size() <= 16000,
-                "Sparse fields allow at most 16000 entries");
-        Object official;
-        try {
-            official = field.convertValue(value);
-        } catch (io.milvus.exception.ParamException
-                | IllegalArgumentException
-                | NullPointerException
-                | com.google.gson.JsonParseException failure) {
-            Checks.require(false, "Invalid sparse values");
-            throw new IllegalStateException("Invalid sparse");
-        }
-        Checks.require(
-                official instanceof SortedMap, "Official sparse conversion requires a sorted map");
+        Checks.require(value != null && value.isJsonObject(), "Expected a sparse object");
+        Checks.require(value.getAsJsonObject().size() <= MAX_COORDINATES, "Too many sparse coordinates");
+        int nonzero = 0;
         SortedMap<Long, Float> result = new TreeMap<>();
-        Map<?, ?> converted = Map.class.cast(official);
-        for (Map.Entry<?, ?> entry : converted.entrySet()) {
-            Checks.require(
-                    entry.getKey() instanceof Long && entry.getValue() instanceof Float,
-                    "Invalid sparse key or value");
-            long key = Long.class.cast(entry.getKey());
-            float number = Float.class.cast(entry.getValue());
-            Checks.require(
-                    key >= 0 && key < 1000000000L && Float.isFinite(number),
-                    "Sparse coordinate or value exceeds supported capacity");
+        for (Map.Entry<String, JsonElement> entry : value.getAsJsonObject().entrySet()) {
+            Checks.require(entry.getKey().matches("0|[1-9][0-9]{0,8}"), "Invalid sparse coordinate");
+            long key = Long.parseLong(entry.getKey());
+            Checks.require(key < field.sparseCapacity() && entry.getValue().isJsonPrimitive()
+                    && entry.getValue().getAsJsonPrimitive().isNumber(), "Invalid sparse coordinate or value");
+            float number = entry.getValue().getAsFloat();
+            Checks.require(Float.isFinite(number), "Sparse weight must be finite");
+            if (number != 0F) {
+                nonzero++;
+            }
+            Checks.require(nonzero <= 16000, "Sparse fields allow at most 16000 nonzero entries");
             result.put(key, number);
         }
         return result;

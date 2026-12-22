@@ -510,8 +510,8 @@ public final class ReadOnlyMatrixRunner {
 
     private static String physicalSchema(Connection admin, String rootSchema, String dbName) throws Exception {
         try (PreparedStatement sql = admin.prepareStatement(
-                "SELECT schema_name FROM \"" + rootSchema + "\".\"_og_milvus_java_databases\""
-                        + " WHERE database_name=?")) {
+                "SELECT physical_schema FROM \"" + rootSchema + "\".\"_og_milvus_databases\""
+                        + " WHERE name=?")) {
             sql.setString(1, dbName);
             try (ResultSet rs = sql.executeQuery()) {
                 if (!rs.next()) {

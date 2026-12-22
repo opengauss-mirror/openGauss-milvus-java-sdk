@@ -59,11 +59,21 @@ public final class AliasOperations {
                     Checks.require(
                             catalog.lockStructureIfPresent(sql),
                             "Collection catalog is not initialized");
-                    CollectionDefinition target = catalog.requireForUpdate(sql, name);
+                    CollectionDefinition target = catalog.requireForRead(sql, name);
                     Optional<CollectionDefinition> occupied = catalog.find(sql, alias);
                     Checks.require(
                             !occupied.isPresent() || !occupied.get().getName().equals(alias),
                             "A collection occupies the alias name");
+                    java.util.Map<String, String> targets = new java.util.TreeMap<>();
+                    targets.put(target.getTableName(), target.getName());
+                    occupied.ifPresent(value -> targets.put(value.getTableName(), value.getName()));
+                    java.util.List<CollectionDefinition> locked = new java.util.ArrayList<>();
+                    for (String canonical : targets.values()) {
+                        locked.add(catalog.requireForUpdate(sql, canonical));
+                    }
+                    for (CollectionDefinition value : locked) {
+                        catalog.lockRows(sql, value);
+                    }
                     catalog.aliases().put(sql, alias, target.getTableName(), isAlter);
                     return Boolean.TRUE;
                 });
@@ -79,7 +89,10 @@ public final class AliasOperations {
         session.run(
                 sql -> {
                     if (catalog.lockStructureIfPresent(sql)) {
-                        catalog.aliases().remove(sql, alias);
+                        if (catalog.aliases().target(sql, alias).isPresent()) {
+                            catalog.lockRows(sql, catalog.requireForUpdate(sql, alias));
+                            catalog.aliases().remove(sql, alias);
+                        }
                     }
                     return Boolean.TRUE;
                 });
@@ -144,6 +157,7 @@ public final class AliasOperations {
                     Checks.require(name.equals(target.getName()), "Cannot rename through an alias");
                     Checks.require(
                             !catalog.find(sql, newName).isPresent(), "The new name is already occupied");
+                    catalog.lockRows(sql, target);
                     catalog.rename(sql, target, newName);
                     return Boolean.TRUE;
                 });

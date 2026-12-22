@@ -187,7 +187,7 @@ public class InsertIT {
                 for (OpenGaussMilvusClient client : Arrays.asList(off, auto)) {
                     assertThrows(OpenGaussMilvusException.class, () -> client.upsert(request));
                     assertEquals(Collections.singletonList("original"), storedTitles(sql, name));
-                    try (ResultSet rows = sql.executeQuery("SELECT \"__deleted\" FROM \"" + physical(name) + "\"")) {
+                    try (ResultSet rows = sql.executeQuery("SELECT \"_og_deleted\" FROM \"" + physical(name) + "\"")) {
                         assertTrue(rows.next());
                         assertFalse(rows.getBoolean(1));
                         assertFalse(rows.next());
@@ -209,7 +209,7 @@ public class InsertIT {
     private static List<String> storedTitles(Statement sql, String name) throws Exception {
         List<String> titles = new ArrayList<>();
         try (ResultSet rows = sql.executeQuery("SELECT f102 FROM \"" + physical(name)
-                + "\" ORDER BY \"__row_id\"")) {
+                + "\" ORDER BY \"_og_row_id\"")) {
             while (rows.next()) {
                 titles.add(rows.getString(1));
             }
@@ -582,12 +582,12 @@ public class InsertIT {
         try (Connection observer = IntegrationSupport.observer();
                 java.sql.PreparedStatement statement =
                         observer.prepareStatement(
-                                "SELECT definition FROM _og_milvus_java_collections WHERE"
-                                        + " collection_name=?")) {
+                                "SELECT physical_name FROM _og_milvus_collections WHERE"
+                                        + " name=?")) {
             statement.setString(1, name);
             try (ResultSet result = statement.executeQuery()) {
                 result.next();
-                return CollectionDefinition.fromJson(result.getString(1)).getTableName();
+                return result.getString(1);
             }
         }
     }

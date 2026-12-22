@@ -61,7 +61,7 @@ public class RowSelectionTest {
     private static final int MAX_LOGICAL_ITEMS = 10000;
 
     @Test
-    public void queryFiltersLatestWhileCountIncludesVisibleVersions() {
+    public void queryRanksMatchingVersionsWhileCountIncludesAllMatches() {
         CollectionDefinition collection = partitionedCollection("query_versions");
         VectorSqlStubs.Harness harness = new VectorSqlStubs.Harness().collection(collection)
                 .rowsProvider(item -> item.sql.startsWith("SELECT count(*)")
@@ -83,7 +83,7 @@ public class RowSelectionTest {
             assertEquals(2L, count);
             VectorSqlStubs.RecordedSql aggregate = harness.executed().stream()
                     .filter(item -> item.sql.startsWith("SELECT count(*)")).findFirst().get();
-            assertTrue(aggregate.sql.contains("NOT \"__deleted\""));
+            assertTrue(aggregate.sql.contains("NOT \"_og_deleted\""));
             assertTrue(aggregate.sql.contains("\"f102\""));
             assertEquals(0, countOccurrences(aggregate.sql, "__version_rank"));
             assertEquals(Arrays.asList(7L, "p1", "old"), aggregate.bindings);
@@ -91,7 +91,7 @@ public class RowSelectionTest {
     }
 
     @Test
-    public void snapshotAndCursorFilterLatestBeforePagination() {
+    public void snapshotAndCursorFilterBeforeRankingAndPagination() {
         for (long limit : new long[] {3L, -1L}) {
             CollectionDefinition collection = partitionedCollection("iterator_versions");
             VectorSqlStubs.Harness harness = new VectorSqlStubs.Harness().collection(collection);
@@ -102,7 +102,7 @@ public class RowSelectionTest {
                         .partitionNames(Collections.singletonList("p1")).expr("title == 'old'")
                         .outputFields(Collections.emptyList()).limit(limit).offset(1).batchSize(2).build();
                 QueryIteratorFactory.ReadPlan plan = session.run(sql -> factory.plan(sql, request));
-                assertLatestBeforePagination(plan.command());
+                assertFilterBeforeRankingAndPagination(plan.command());
                 assertEquals(Arrays.asList("p1", "old", limit, 1L), plan.parameters());
             }
         }
@@ -111,19 +111,19 @@ public class RowSelectionTest {
     private static VectorSqlStubs.RecordedSql latestCommand(VectorSqlStubs.Harness harness) {
         VectorSqlStubs.RecordedSql command = harness.executed().stream()
                 .filter(item -> item.sql.contains("__version_rank")).findFirst().get();
-        assertLatestBeforePagination(command.sql);
+        assertFilterBeforeRankingAndPagination(command.sql);
         return command;
     }
 
-    private static void assertLatestBeforePagination(String sql) {
-        assertTrue(sql.contains("row_number() OVER (PARTITION BY \"f100\" ORDER BY \"__row_id\" DESC)"));
-        int rank = sql.indexOf(") latest WHERE \"__version_rank\"=1 AND (");
-        int partition = sql.indexOf("\"__partition\" IN (?)");
-        int visible = sql.indexOf("NOT \"__deleted\"");
+    private static void assertFilterBeforeRankingAndPagination(String sql) {
+        assertTrue(sql.contains("row_number() OVER (PARTITION BY \"f100\" ORDER BY \"_og_row_id\" DESC)"));
+        int rank = sql.indexOf(") latest WHERE \"__version_rank\"=1");
+        int partition = sql.indexOf("\"_og_partition\" IN (?)");
+        int visible = sql.indexOf("NOT \"_og_deleted\"");
         assertTrue(visible >= 0 && visible < partition && partition < rank);
-        int filter = sql.indexOf("\"f102\"");
-        assertTrue(filter > rank);
-        assertTrue(sql.indexOf("ORDER BY \"f100\" LIMIT NULLIF(?,-1) OFFSET ?") > filter);
+        int filter = sql.indexOf("\"f102\"", partition);
+        assertTrue(partition < filter && filter < rank);
+        assertTrue(sql.indexOf("ORDER BY \"f100\" LIMIT NULLIF(?,-1) OFFSET ?") > rank);
     }
 
     @Test
@@ -231,7 +231,7 @@ public class RowSelectionTest {
             new EntityDeleter(session).delete(DeleteReq.builder()
                     .collectionName(collection.getName()).filter(filter).build());
             VectorSqlStubs.RecordedSql update = findRetireUpdate(harness.executed());
-            assertTrue(update.sql.contains("SET \"__deleted\"=TRUE WHERE "));
+            assertTrue(update.sql.contains("SET \"_og_deleted\"=TRUE WHERE "));
             assertTrue(update.sql.contains("COALESCE(pg_catalog.jsonb_typeof((\"f103\" -> ?)) <> 'null', FALSE)"));
             assertEquals(bindings.size(), countOccurrences(update.sql, "?"));
             assertEquals(bindings, update.bindings);
@@ -252,7 +252,7 @@ public class RowSelectionTest {
             assertEquals(MAX_LOGICAL_ITEMS, resp.getDeleteCnt());
 
             VectorSqlStubs.RecordedSql update = findRetireUpdate(harness.executed());
-            assertEquals(2, countOccurrences(update.sql, "\"__partition\" IN (?)"));
+            assertEquals(2, countOccurrences(update.sql, "\"_og_partition\" IN (?)"));
             assertEquals(MAX_LOGICAL_ITEMS + 2, update.bindings.size());
             assertEquals("p1", update.bindings.get(0));
             assertEquals(1L, update.bindings.get(1));
@@ -277,7 +277,7 @@ public class RowSelectionTest {
                 .collection(collection)
                 .rowsProvider(recorded -> {
                     if (recorded.sql.startsWith("INSERT INTO ")) {
-                        int columnsPerRow = 4; // pk, vector, title, __partition
+                        int columnsPerRow = 4; // pk, vector, title, _og_partition
                         int count = recorded.bindings.size() / columnsPerRow;
                         List<Object[]> returned = new ArrayList<>(count);
                         for (int index = 0; index < count; index++) {
@@ -299,7 +299,7 @@ public class RowSelectionTest {
             assertEquals(MAX_LOGICAL_ITEMS, resp.getUpsertCnt());
 
             VectorSqlStubs.RecordedSql update = findRetireUpdate(harness.executed());
-            assertEquals(1, countOccurrences(update.sql, "\"__partition\" IN (?)"));
+            assertEquals(1, countOccurrences(update.sql, "\"_og_partition\" IN (?)"));
             assertEquals(MAX_LOGICAL_ITEMS + 1, update.bindings.size());
             assertEquals("p1", update.bindings.get(MAX_LOGICAL_ITEMS));
 
@@ -351,7 +351,7 @@ public class RowSelectionTest {
 
     private static VectorSqlStubs.RecordedSql findRetireUpdate(List<VectorSqlStubs.RecordedSql> recorded) {
         for (VectorSqlStubs.RecordedSql item : recorded) {
-            if (item.sql.startsWith("UPDATE ") && item.sql.contains("SET \"__deleted\"=TRUE")) {
+            if (item.sql.startsWith("UPDATE ") && item.sql.contains("SET \"_og_deleted\"=TRUE")) {
                 return item;
             }
         }

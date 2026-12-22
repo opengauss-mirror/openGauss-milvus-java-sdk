@@ -129,7 +129,7 @@ public class ConnectionPoolIT {
         CyclicBarrier parallelReads = new CyclicBarrier(concurrency);
         AtomicBoolean barrierActive = new AtomicBoolean(false);
         trace.beforePrepare((connection, sql) -> {
-            if (barrierActive.get() && sql.contains("_og_milvus_java_collections")) {
+            if (barrierActive.get() && sql.contains("_og_milvus_collections")) {
                 readConnections.add(connection);
             }
         });
@@ -195,7 +195,7 @@ public class ConnectionPoolIT {
             SearchSqlTrace trace, int searchers, SearchLockProbe probe) {
         Set<Connection> searchConnections = Collections.newSetFromMap(new ConcurrentHashMap<>());
         trace.beforePrepare((connection, sql) -> {
-            if (probe.observeLocks.get() && sql.contains("_og_milvus_java_collections")) {
+            if (probe.observeLocks.get() && sql.contains("_og_milvus_collections")) {
                 searchConnections.add(connection);
             }
         });

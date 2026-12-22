@@ -73,7 +73,7 @@ public class Bm25IT {
             }
             String plan = trace.explain(observer, true);
             assertTrue(plan.contains("Index Scan"));
-            assertTrue(plan.contains("_og_mj_idx_"));
+            assertTrue(plan.contains("_bm25_idx"));
             assertEquals(
                     "BM25",
                     client.describeIndex(
@@ -162,7 +162,7 @@ public class Bm25IT {
             prepare(client, name);
             String corpus = InsertIT.physical(name) + "_bm25";
             sql.execute(
-                    "CREATE VIEW bm25_external_view AS SELECT \"__text\" FROM \"" + corpus + "\"");
+                    "CREATE VIEW bm25_external_view AS SELECT \"_og_text\" FROM \"" + corpus + "\"");
             try {
                 OpenGaussMilvusException failed =
                         assertThrows(

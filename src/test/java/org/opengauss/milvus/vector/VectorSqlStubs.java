@@ -59,7 +59,7 @@ final class VectorSqlStubs {
     static final class Harness {
         private final AtomicReference<Supplier<Optional<CollectionDefinition>>> catalogState =
                 new AtomicReference<>(Optional::empty);
-        private final AtomicReference<String> indexesJson = new AtomicReference<>("[]");
+        private final AtomicReference<String> indexesJson = new AtomicReference<>("{}");
         private final AtomicReference<SQLException> rollbackFailure = new AtomicReference<>();
         private final AtomicReference<Boolean> legacyLoaded = new AtomicReference<>(Boolean.TRUE);
         private final AtomicReference<Consumer<String>> onLock = new AtomicReference<>(sql -> { });
@@ -178,18 +178,28 @@ final class VectorSqlStubs {
                 rows = Collections.singletonList(new Object[] {""});
             } else if (sql.contains("c.relkind, obj_description(c.oid,'pg_class')")) {
                 Object relation = recorded.bindings.size() >= 2 ? recorded.bindings.get(1) : null;
-                rows = "_og_milvus_java_collections".equals(relation)
+                rows = "_og_milvus_collections".equals(relation)
                         ? Collections.singletonList(
-                                new Object[] {"r", "openGauss Milvus Java catalog format 1"})
+                                new Object[] {"r", "og_milvus:v1:catalog:collections"})
                         : Collections.emptyList();
-            } else if (sql.contains("SELECT definition FROM ") && sql.contains("_og_milvus_java_collections")) {
+            } else if (sql.contains("SELECT definition,physical_name") && sql.contains("_og_milvus_collections")) {
                 Optional<CollectionDefinition> current = catalogState.get().get();
                 rows = current.isPresent()
-                        ? Collections.singletonList(new Object[] {current.get().toJson()})
+                        ? Collections.singletonList(new Object[] {current.get().toJson(), current.get().getTableName(),
+                                current.get().getName(), current.get().partitionNames().stream()
+                                        .anyMatch(current.get()::partitionLoaded)})
                         : Collections.emptyList();
-            } else if (sql.contains("SELECT indexes FROM ") && sql.contains("_og_milvus_java_collections")) {
+            } else if (sql.contains("SELECT oid::bigint FROM pg_catalog.pg_class WHERE oid=")) {
+                rows = Collections.singletonList(new Object[] {12L});
+            } else if (sql.startsWith("SELECT attname,pg_catalog.format_type")) {
+                rows = java.util.Arrays.asList(
+                        new Object[] {"_og_row_id", "bigint", true}, new Object[] {"_og_dynamic", "jsonb", true},
+                        new Object[] {"_og_partition", "text", true}, new Object[] {"_og_deleted", "boolean", true},
+                        new Object[] {"f100", "bigint", true}, new Object[] {"f101", "vector(2)", true},
+                        new Object[] {"f102", "text", true});
+            } else if (sql.contains("SELECT indexes FROM ") && sql.contains("_og_milvus_collections")) {
                 rows = Collections.singletonList(new Object[] {indexesJson.get()});
-            } else if (sql.contains("SELECT loaded FROM ") && sql.contains("_og_milvus_java_collections")) {
+            } else if (sql.contains("SELECT loaded FROM ") && sql.contains("_og_milvus_collections")) {
                 rows = Collections.singletonList(new Object[] {legacyLoaded.get()});
             } else if (sql.contains("SELECT pg_catalog.set_config")) {
                 rows = Collections.singletonList(new Object[] {""});

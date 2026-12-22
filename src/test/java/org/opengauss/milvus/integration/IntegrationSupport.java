@@ -115,12 +115,16 @@ public final class IntegrationSupport {
      * @return a new connected example client
      */
     public static OpenGaussMilvusClient client() {
+        return clientWithPath("currentSchema", SCHEMA);
+    }
+
+    static OpenGaussMilvusClient clientWithPath(String key, String value) {
         return TestConnections.client(
                 JdbcConnectionConfig.builder()
                         .url(SETTINGS.getProperty("url"))
                         .user(SETTINGS.getProperty("user"))
                         .password(SETTINGS.getProperty("password").toCharArray())
-                        .driverProperty("currentSchema", SCHEMA)
+                        .driverProperty(key, value)
                         .build());
     }
 
@@ -203,7 +207,7 @@ public final class IntegrationSupport {
     static void lockCatalogExclusive(Connection blocker) throws SQLException {
         blocker.setAutoCommit(false);
         try (Statement lock = blocker.createStatement()) {
-            lock.execute("LOCK TABLE _og_milvus_java_collections IN ACCESS EXCLUSIVE MODE");
+            lock.execute("LOCK TABLE _og_milvus_collections IN ACCESS EXCLUSIVE MODE");
         }
     }
 

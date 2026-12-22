@@ -24,7 +24,7 @@ import org.opengauss.milvus.schema.Checks;
 import org.opengauss.milvus.schema.CollectionDefinition;
 import org.opengauss.milvus.schema.FieldDefinition;
 
-import java.util.Arrays;
+import com.google.gson.JsonObject;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,7 +38,9 @@ import java.util.Optional;
  * @since 0.1.0
  */
 public final class IndexDefinition {
-    private static final Gson REGISTRATION_JSON = new Gson();
+    private static final Gson REGISTRATION_JSON = new com.google.gson.GsonBuilder().serializeNulls().create();
+    private int fieldId;
+    private String marker;
 
     private String fieldName;
     private String indexName;
@@ -61,6 +63,22 @@ public final class IndexDefinition {
      * @return the validated vector index definition
      */
     public static IndexDefinition from(IndexParam request, CollectionDefinition collection) {
+        return from(request, collection, null);
+    }
+
+    static IndexDefinition forRegistration(IndexParam request, CollectionDefinition collection, IndexDefinition old) {
+        if (old == null || old.indexType != IndexParam.IndexType.AUTOINDEX || !old.isPhysical()
+                || old.isBm25() || request.getIndexType() != old.indexType) {
+            return from(request, collection);
+        }
+        IndexDefinition replay = from(request, collection, old.executionMode);
+        if (request.getExtraParams() != null && !request.getExtraParams().isEmpty()) {
+            Checks.require(old.parameters.equals(replay.parameters), "Incompatible AUTOINDEX build parameters");
+        }
+        return replay;
+    }
+
+    private static IndexDefinition from(IndexParam request, CollectionDefinition collection, String storedMode) {
         Checks.require(request != null, "Index parameters are required");
         Checks.require(request != null && request.getClass() == IndexParam.class,
                 "Custom IndexParam subclasses are unsupported");
@@ -76,13 +94,21 @@ public final class IndexDefinition {
         FieldDefinition field = collection.field(result.fieldName);
         DataType fieldType = field.getType();
         result.resolvedIndexType = result.resolve(fieldType);
+        if (storedMode != null && result.indexType == IndexParam.IndexType.AUTOINDEX
+                && fieldType != DataType.SparseFloatVector) {
+            result.resolvedIndexType = IndexParam.IndexType.valueOf(storedMode);
+            Checks.require(result.isPhysical(), "AUTOINDEX requires a physical dense or binary index");
+        }
+        result.executionMode = result.resolvedIndexType.name();
+        result.fieldId = field.getFieldId();
         if (result.isBm25()) {
             result.parameters = Collections.emptyMap();
             result.bm25Parameters = Bm25Options.normalize(request.getExtraParams());
             result.executionMode = "BM25";
         } else {
             Map<String, ?> provided = request.getExtraParams();
-            if (result.indexType == IndexParam.IndexType.AUTOINDEX) {
+            if (storedMode == null && result.indexType == IndexParam.IndexType.AUTOINDEX
+                    && fieldType != DataType.SparseFloatVector) {
                 Checks.require(
                         provided == null || provided.isEmpty(),
                         "AUTOINDEX selects its own build parameters");
@@ -96,8 +122,8 @@ public final class IndexDefinition {
             }
         }
         if (result.isPhysical()) {
-            result.physicalName =
-                    "_og_mj_idx_" + java.util.UUID.randomUUID().toString().replace("-", "");
+            result.physicalName = result.physical(collection);
+            result.marker = "og_milvus:v1:ann:" + collection.getTableName().substring(9) + ":" + result.fieldId;
         }
         if (!result.isPhysical()
                 && fieldType == DataType.SparseFloatVector) {
@@ -105,7 +131,7 @@ public final class IndexDefinition {
         }
         result.validate(collection, field);
         if (result.isPhysical() && !result.isBm25()) {
-            PhysicalIndex.validateDimension(field);
+            PhysicalIndex.validateDimension(field, result.getResolvedIndexType());
         }
         return result;
     }
@@ -136,30 +162,26 @@ public final class IndexDefinition {
         return Collections.emptyMap();
     }
 
-    private void prepareRegistration(CollectionDefinition collection) {
-        FieldDefinition field = collection.field(fieldName);
-        if (indexType == null) {
-            indexType =
-                    field.getType() == DataType.BinaryVector
-                            ? IndexParam.IndexType.BIN_FLAT
-                            : field.getType() == DataType.SparseFloatVector
-                                    ? IndexParam.IndexType.SPARSE_INVERTED_INDEX
-                                    : IndexParam.IndexType.FLAT;
-        }
-        resolvedIndexType = resolve(field.getType());
+    private String physical(CollectionDefinition collection) {
         if (isBm25()) {
-            Checks.require(
-                    parameters == null || parameters.isEmpty(), "Unexpected BM25 ANN parameters");
-            bm25Parameters = Bm25Options.normalize(bm25Parameters);
-            parameters = Collections.emptyMap();
-        } else {
-            parameters = AnnOptions.normalize(resolvedIndexType, parameters);
+            return collection.getTableName() + "_bm25_idx";
         }
-        if (!isBm25() && field.getType() == DataType.SparseFloatVector && !isPhysical()
-                && sparseBuildDropRatio == null) {
-            sparseBuildDropRatio = 0D;
+        try {
+            String input = collection.getTableName() + (char) 0 + fieldId + (char) 0 + indexName;
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder result = new StringBuilder("_og_idx_");
+            for (int i = 0; i < 20; i++) {
+                result.append(String.format(java.util.Locale.ROOT, "%02x", hash[i]));
+            }
+            return result.toString();
+        } catch (java.security.NoSuchAlgorithmException failure) {
+            throw new IllegalStateException(failure);
         }
-        validate(collection, field);
+    }
+
+    String marker() {
+        return marker;
     }
 
     private static double sparseDropRatio(Map<String, ?> supplied) {
@@ -170,8 +192,8 @@ public final class IndexDefinition {
                 "Sparse indexes accept only drop_ratio_build");
         java.math.BigDecimal value = Checks.decimal(supplied.get("drop_ratio_build"),
                 "drop_ratio_build requires a finite number");
-        Checks.require(value.signum() >= 0 && value.compareTo(java.math.BigDecimal.ONE) < 0,
-                "drop_ratio_build must be in [0,1)");
+        Checks.require(value.signum() == 0,
+                "SPARSE_EXACT requires drop_ratio_build=0");
         return value.doubleValue();
     }
 
@@ -180,9 +202,8 @@ public final class IndexDefinition {
         Checks.require(isSparseExact || sparseBuildDropRatio == null,
                 "drop_ratio_build requires an ordinary sparse index");
         if (isSparseExact) {
-            Checks.require(sparseBuildDropRatio != null && Double.isFinite(sparseBuildDropRatio)
-                            && sparseBuildDropRatio >= 0 && sparseBuildDropRatio < 1,
-                    "drop_ratio_build must be in [0,1)");
+            Checks.require(sparseBuildDropRatio != null && sparseBuildDropRatio == 0D,
+                    "SPARSE_EXACT requires drop_ratio_build=0");
         }
         Checks.fieldReference(indexName);
         Checks.require(field.isVector(), "Indexes require a supported vector field");
@@ -192,9 +213,6 @@ public final class IndexDefinition {
             Checks.require(
                     !field.isFunctionOutput(), "Generated sparse output requires BM25 indexing");
             Checks.require(
-                    indexType != IndexParam.IndexType.AUTOINDEX || parameters.equals(autoParameters()),
-                    "Invalid persisted AUTOINDEX build parameters");
-            Checks.require(
                     bm25Parameters == null || bm25Parameters.isEmpty(),
                     "BM25 coefficients require a BM25 index");
             validateType(field.getType());
@@ -202,7 +220,7 @@ public final class IndexDefinition {
         }
         if (isPhysical()) {
             Checks.require(
-                    physicalName != null && physicalName.matches("_og_mj_idx_[a-f0-9]{32}"),
+                    physical(collection).equals(physicalName),
                     "Invalid physical index identity");
         } else {
             Checks.require(
@@ -282,19 +300,54 @@ public final class IndexDefinition {
     public static java.util.List<IndexDefinition> decodeAll(
             String value, CollectionDefinition collection) {
         try {
-            IndexDefinition[] definitions = REGISTRATION_JSON.fromJson(value, IndexDefinition[].class);
-            Checks.require(definitions != null, "Unsupported persisted index format");
-            List<IndexDefinition> result = Arrays.asList(definitions);
-            validateSize(result, collection);
-            for (IndexDefinition index : result) {
-                Checks.require(index != null, "Missing persisted index");
-                index.prepareRegistration(collection);
+            Checks.catalogKeys(value);
+            JsonObject records = REGISTRATION_JSON.fromJson(value, JsonObject.class);
+            List<IndexDefinition> result = new java.util.ArrayList<>();
+            for (String id : records.keySet()) {
+                FieldDefinition field = collection.fields().stream()
+                        .filter(item -> Integer.toString(item.getFieldId()).equals(id))
+                        .findFirst().orElseThrow(IllegalArgumentException::new);
+                result.add(readIndex(records.getAsJsonObject(id), collection, field));
             }
-            return new java.util.ArrayList<>(result);
-        } catch (com.google.gson.JsonParseException failure) {
+            validateSize(result, collection);
+            return result;
+        } catch (com.google.gson.JsonParseException | IllegalArgumentException | IllegalStateException
+                | NullPointerException | ClassCastException failure) {
             Checks.require(false, "Invalid persisted index metadata");
             throw new IllegalStateException("Invalid index");
         }
+    }
+
+    private static IndexDefinition readIndex(JsonObject record, CollectionDefinition collection,
+            FieldDefinition field) {
+        IndexParam.IndexType type = IndexParam.IndexType.valueOf(record.get("indexType").getAsString());
+        Map<String, Object> params = new LinkedHashMap<>();
+        record.getAsJsonObject("params").entrySet().forEach(entry -> {
+            Checks.require(entry.getValue().getAsJsonPrimitive().isNumber(), "Numeric index parameters required");
+            params.put(entry.getKey(), entry.getValue().getAsBigDecimal());
+        });
+        IndexParam.MetricType metric = IndexParam.MetricType.valueOf(record.get("metricType").getAsString());
+        if ("SPARSE_EXACT".equals(record.get("executionMode").getAsString())) {
+            Checks.require(!params.isEmpty(), "Missing sparse build parameters");
+        }
+        IndexDefinition index = from(IndexParam.builder().fieldName(field.getName())
+                .indexName(record.get("indexName").getAsString()).metricType(metric).indexType(type)
+                .extraParams(params).build(), collection, record.get("executionMode").getAsString());
+        Checks.require(index.record().equals(record), "Invalid persisted index configuration");
+        return index;
+    }
+
+    private JsonObject record() {
+        JsonObject record = new JsonObject();
+        record.addProperty("indexName", indexName);
+        record.addProperty("indexType", indexType.name());
+        record.addProperty("metricType", metric.name());
+        record.addProperty("executionMode", executionMode);
+        record.addProperty("physicalName", physicalName);
+        record.add("params", REGISTRATION_JSON.toJsonTree(isBm25() ? bm25Parameters :
+                sparseBuildDropRatio == null ? parameters : Collections.singletonMap("drop_ratio_build",
+                        sparseBuildDropRatio)));
+        return record;
     }
 
     /**
@@ -307,20 +360,21 @@ public final class IndexDefinition {
     }
 
     static String encodeAll(List<IndexDefinition> indexes) {
-        return REGISTRATION_JSON.toJson(indexes);
+        JsonObject records = new JsonObject();
+        for (IndexDefinition index : indexes) {
+            records.add(Integer.toString(index.fieldId), index.record());
+        }
+        return records.toString();
     }
 
     static void validateSize(List<IndexDefinition> indexes, CollectionDefinition collection) {
-        Checks.require(indexes != null && indexes.size() <= 4
+        Checks.require(indexes != null && indexes.size() <= collection.fields().size()
                         && (indexes.size() <= 1 || collection.hasMultipleVectors()),
                 "Unsupported persisted index format");
     }
 
     IndexDefinition forRegistration(CollectionDefinition collection) {
         FieldDefinition field = collection.field(fieldName);
-        // An AUTO registration's resolved algorithm and normalized build options are paired.
-        Checks.require(resolve(field.getType()) == resolvedIndexType,
-                "Invalid persisted AUTOINDEX build parameters");
         validate(collection, field);
         return this;
     }
@@ -440,7 +494,9 @@ public final class IndexDefinition {
                 && indexName.equals(other.indexName)
                 && metric == other.metric
                 && indexType == other.indexType
-                && parameters.equals(other.parameters)
+                // Physical AUTO settings belong to the registered index, not the replay request.
+                && (parameters.equals(other.parameters)
+                        || (indexType == IndexParam.IndexType.AUTOINDEX && isPhysical() && other.isPhysical()))
                 && java.util.Objects.equals(sparseBuildDropRatio, other.sparseBuildDropRatio)
                 && getBm25Parameters().equals(other.getBm25Parameters());
     }

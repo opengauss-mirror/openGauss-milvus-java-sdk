@@ -104,11 +104,15 @@ public final class QueryReader {
                     String ids = RowSelection.predicate(collection.primary(), request.getIds(), parameters);
                     String predicate = RowSelection.visible(collection)
                             + " AND (" + ids + ") AND (" + scope.predicate() + ")";
-                    parameters.addAll(scope.parameters());
                     SqlFilter filter = FilterCompiler.compile(
                             collection, request.getFilter(), request.getFilterTemplateValues());
+                    int idCount = request.getIds() == null ? 0 : request.getIds().size();
+                    Checks.require(idCount + filter.parameters().size() <= RowSelection.MAX_LOGICAL_BINDINGS,
+                            "Query binding budget exceeded");
+                    parameters.addAll(scope.parameters());
                     parameters.addAll(filter.parameters());
-                    Checks.require(parameters.size() <= 10000, "Query binding budget exceeded");
+                    Checks.require(parameters.size() + 2 <= EntityWriter.MAX_JDBC_PARAMETERS,
+                            "Query JDBC binding budget exceeded");
                     if (Collections.singletonList("count(*)").equals(request.getOutputFields())) {
                         Checks.require(
                                 request.getLimit() == 0 && request.getOffset() == 0,

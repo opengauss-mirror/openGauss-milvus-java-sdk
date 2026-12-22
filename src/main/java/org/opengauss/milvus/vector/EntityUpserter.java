@@ -126,12 +126,12 @@ public final class EntityUpserter {
                                 .merge(sql, collection, input, lookup, request.getFieldOps())
                         : input;
         List<List<Object>> encoded = writer.encodeRows(collection, merged, hasPreservedAutoId);
-        boolean shouldAllocateVarCharAutoId = EntityWriter.isVarCharAutoId(collection) && !hasPreservedAutoId;
-        if (shouldAllocateVarCharAutoId) {
-            writer.injectVarCharAutoIds(sql, collection, encoded);
+        boolean shouldAllocateAutoId = collection.primary().isAutoId() && !hasPreservedAutoId;
+        if (shouldAllocateAutoId) {
+            writer.injectAutoIds(sql, collection, encoded);
         }
         EntityWriter.WriteBatch batch = new EntityWriter.WriteBatch(
-                collection, encoded, hasPreservedAutoId || shouldAllocateVarCharAutoId, partition);
+                collection, encoded, hasPreservedAutoId || shouldAllocateAutoId, partition);
         return replaceBatch(sql, collection, lookup, scope, batch);
     }
 

@@ -51,7 +51,8 @@ public final class IndexFacts {
     static IndexFacts forVerification(
             SqlContext sql, String relation, String name, String column, String opclass)
             throws SQLException {
-        return read(sql, "?::regclass", " AND (c.relname=? OR (f.attname=? AND o.opcname=?"
+        return read(sql, "?::regclass", " AND (c.relname=? OR ("
+                        + "COALESCE(f.attname,pg_catalog.pg_get_expr(i.indexprs,i.indrelid))=? AND o.opcname=?"
                         + " AND a.amname IN ('hnsw','ivfflat') AND i.indisvalid))",
                 Arrays.asList(relation, name, column, opclass));
     }
@@ -61,8 +62,9 @@ public final class IndexFacts {
             throws SQLException {
         return sql.query(
                 "SELECT i.indexrelid::bigint,c.relname,obj_description(c.oid,'pg_class'),a.amname,"
-                        + " f.attname,o.opcname,i.indnatts,i.indisvalid,c.reloptions::text,"
-                        + " (i.indpred IS NULL AND i.indexprs IS NULL)"
+                        + " COALESCE(f.attname,pg_catalog.pg_get_expr(i.indexprs,i.indrelid)),o.opcname,"
+                        + " i.indnatts,i.indisvalid,c.reloptions::text,"
+                        + " (i.indpred IS NULL)"
                         + " FROM pg_catalog.pg_index i LEFT JOIN pg_catalog.pg_class c ON"
                         + " c.oid=i.indexrelid LEFT JOIN pg_catalog.pg_am a ON a.oid=c.relam"
                         + " LEFT JOIN pg_catalog.pg_attribute f ON f.attrelid=i.indrelid"

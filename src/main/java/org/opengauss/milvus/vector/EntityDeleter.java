@@ -183,7 +183,7 @@ public final class EntityDeleter {
         session.run(
                 sql -> {
                     CollectionDefinition initial =
-                            catalog.lockSharedAndRequireForWrite(sql, name);
+                            catalog.lockSharedAndRequireForUpdate(sql, name);
                     catalog.lockStorageForDdl(sql, initial);
                     CollectionDefinition collection =
                             catalog.refreshLockedForWrite(sql, name, initial);

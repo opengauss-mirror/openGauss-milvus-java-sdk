@@ -54,8 +54,8 @@ public class FieldAlterIT {
             prepare(client, name);
             String table = InsertIT.physical(name);
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_field_add CHECK"
-                            + " (collection_name <> 'add_field_rollback' OR "
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_field_add CHECK"
+                            + " (name <> 'add_field_rollback' OR "
                             + " COALESCE(definition::jsonb->'sql'->>'schemaRevision',"
                             + " definition::jsonb->>'schemaRevision')='1')");
             try {
@@ -83,7 +83,7 @@ public class FieldAlterIT {
                 assertEquals(3, count(sql, table));
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT reject_field_add");
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT reject_field_add");
             }
         }
     }
@@ -105,8 +105,8 @@ public class FieldAlterIT {
             String table = InsertIT.physical(name);
             assertEquals(3, scalar(sql, "SELECT count(*) FROM \"" + table + "\" WHERE f103=7"));
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_field_drop CHECK"
-                            + " (collection_name <> 'drop_field_rollback' OR "
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_field_drop CHECK"
+                            + " (name <> 'drop_field_rollback' OR "
                             + " COALESCE(definition::jsonb->'sql'->>'schemaRevision',"
                             + " definition::jsonb->>'schemaRevision')='2')");
             try {
@@ -125,7 +125,7 @@ public class FieldAlterIT {
                 assertEquals(3, scalar(sql, "SELECT count(*) FROM \"" + table + "\" WHERE f103=7"));
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT"
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT"
                                 + " reject_field_drop");
             }
         }
@@ -139,7 +139,7 @@ public class FieldAlterIT {
     }
 
     @Test
-    public void rejectedMetadataRestoresVarcharPhysicalWidth() throws Exception {
+    public void rejectedMetadataPreservesTextStorageAndLogicalWidth() throws Exception {
         String name = "widen_field_rollback";
         try (OpenGaussMilvusClient client = IntegrationSupport.client();
                 Connection observer = IntegrationSupport.observer();
@@ -155,8 +155,8 @@ public class FieldAlterIT {
                             .build());
             String table = InsertIT.physical(name);
             sql.execute(
-                    "ALTER TABLE _og_milvus_java_collections ADD CONSTRAINT reject_field_widen"
-                        + " CHECK (collection_name <> 'widen_field_rollback' OR "
+                    "ALTER TABLE _og_milvus_collections ADD CONSTRAINT reject_field_widen"
+                        + " CHECK (name <> 'widen_field_rollback' OR "
                         + " COALESCE(definition::jsonb->'sql'->>'schemaRevision',"
                         + " definition::jsonb->>'schemaRevision')='2')");
             try {
@@ -173,15 +173,14 @@ public class FieldAlterIT {
                 assertEquals("23514", failed.getSqlState());
                 assertEquals("rolled_back", failed.getCommitOutcome());
                 assertEquals(
-                        16,
-                        scalar(
-                                sql,
-                                "SELECT atttypmod-4 FROM pg_attribute WHERE attrelid='"
-                                        + table
-                                        + "'::regclass AND attname='f103'"));
+                        1,
+                        scalar(sql, "SELECT count(*) FROM pg_attribute WHERE attrelid='" + table
+                                + "'::regclass AND attname='f103' AND atttypid='text'::regtype"));
+                assertEquals(16, org.opengauss.milvus.schema.CollectionDefinition
+                        .fromJson(definition(sql, name)).field("added").getMaxLength());
             } finally {
                 sql.execute(
-                        "ALTER TABLE _og_milvus_java_collections DROP CONSTRAINT"
+                        "ALTER TABLE _og_milvus_collections DROP CONSTRAINT"
                                 + " reject_field_widen");
             }
         }
@@ -335,8 +334,8 @@ public class FieldAlterIT {
     }
 
     private String definition(Statement sql, String name) throws Exception {
-        try (ResultSet rows = sql.executeQuery("SELECT definition FROM _og_milvus_java_collections"
-                + " WHERE collection_name='" + name + "'")) {
+        try (ResultSet rows = sql.executeQuery("SELECT definition FROM _og_milvus_collections"
+                + " WHERE name='" + name + "'")) {
             rows.next();
             return rows.getString(1);
         }
