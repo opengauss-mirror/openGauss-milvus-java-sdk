@@ -19,7 +19,7 @@ InsertResp result = client.insert(InsertReq.builder()
 ```
 
 - **结果返回**：`result.getInsertCnt()` 为写入行数，`result.getPrimaryKeys()` 按输入行顺序返回全部主键（含重复键，不做去重），且不会修改调用方传入的原 `JsonObject` 对象。
-- **重复主键语义**：`insert` 不会覆盖已有同主键实体，同一主键的多次写入在物理存储中保留独立版本；`get` 与 `query` 默认返回每个逻辑主键的最新版本，而 `getCollectionStats` 统计的是全部物理历史版本数。
+- **重复主键语义**：`insert` 不会覆盖已有同主键实体，同一主键的多次写入在物理存储中保留独立版本；`get` 返回每个主键的最新有效版本，`query` 返回每个主键符合条件的最新有效版本，而 `getCollectionStats` 统计的是全部物理历史版本数。
 
 ### `InsertReq` 参数规范
 
@@ -140,4 +140,4 @@ UpsertResp result = client.upsert(UpsertReq.builder()
 | `Rows may only contain declared non-AutoID fields` | 检查是否传入了未开启 `enableDynamicField` 的多余字段，或为 `autoID=true` 的主键手动传了值 |
 | `VarChar exceeds maxLength bytes` | 字符长度按 UTF-8 字节计算（如中文通常占 3 字节），请适当扩大字段 `maxLength` |
 | `FloatVector dimension mismatch` | 核对每行向量长度是否与 Schema 声明的 `dimension` 完全一致 |
-| 插入 2 条同主键记录但 `query` 只返回 1 条 | `insert` 允许同一主键多个版本并存，`get`/`query` 默认只返回最新可见版本 |
+| 插入 2 条同主键记录但 `query` 只返回 1 条 | `insert` 允许同一主键多个版本并存，`get` 取最新有效版本，`query` 取符合条件的最新有效版本 |

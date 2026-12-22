@@ -50,7 +50,7 @@ final class RowSelection {
                 + " FROM (SELECT storage.*, row_number() OVER (PARTITION BY " + key
                 + " ORDER BY \"_og_row_id\" DESC) AS \"__version_rank\" FROM "
                 + catalog.table(collection) + " storage WHERE " + predicate
-                + ") latest WHERE \"__version_rank\"=1 AND (" + filter + ")"
+                + " AND (" + filter + ")) latest WHERE \"__version_rank\"=1"
                 + " ORDER BY " + key + " LIMIT NULLIF(?,-1) OFFSET ?";
     }
 

@@ -32,12 +32,15 @@ import io.milvus.v2.service.collection.request.LoadCollectionReq;
 import io.milvus.v2.service.index.request.CreateIndexReq;
 import io.milvus.v2.service.vector.request.GetReq;
 import io.milvus.v2.service.vector.request.InsertReq;
+import io.milvus.v2.service.vector.request.QueryIteratorReq;
 import io.milvus.v2.service.vector.request.QueryReq;
 import io.milvus.v2.service.vector.response.GetResp;
+import io.milvus.v2.service.vector.response.QueryResp;
 
 import org.junit.Test;
 import org.opengauss.milvus.OpenGaussMilvusClient;
 import org.opengauss.milvus.OpenGaussMilvusException;
+import org.opengauss.milvus.iterator.OpenGaussQueryIterator;
 import org.opengauss.milvus.schema.SchemaTest;
 
 import java.util.Arrays;
@@ -133,6 +136,35 @@ public class QueryIT {
                 assertTrue(async.getQueryResults().isEmpty());
                 assertEquals(Long.valueOf(0L), sync.getCost());
                 assertEquals(sync.getCost(), async.getCost());
+            }
+        }
+    }
+
+    @Test
+    public void queryAndIteratorsReturnLatestMatchingVersion() throws Exception {
+        String name = "query_matching_versions";
+        String filter = "title != 'rejected'";
+        List<String> fields = Collections.singletonList("title");
+        try (OpenGaussMilvusClient client = IntegrationSupport.client()) {
+            client.createCollection(SchemaTest.request(name, DataType.Int64, false));
+            client.insert(InsertReq.builder().collectionName(name)
+                    .data(Arrays.asList(InsertIT.row(42, "first"), InsertIT.row(42, "matched"))).build());
+            client.insert(InsertReq.builder().collectionName(name)
+                    .data(Collections.singletonList(InsertIT.row(42, "rejected"))).build());
+            load(client, name);
+
+            QueryReq request = QueryReq.builder().collectionName(name).outputFields(fields).limit(10).build();
+            assertEquals("rejected", client.query(request).getQueryResults().get(0).getEntity().get("title"));
+            request.setFilter(filter);
+            List<QueryResp.QueryResult> rows = client.query(request).getQueryResults();
+            assertEquals(1, rows.size());
+            assertEquals("matched", rows.get(0).getEntity().get("title"));
+            for (long limit : new long[] {10L, -1L}) {
+                try (OpenGaussQueryIterator iterator = client.queryIterator(QueryIteratorReq.builder()
+                        .collectionName(name).expr(filter).outputFields(fields).batchSize(1).limit(limit).build())) {
+                    assertEquals("matched", iterator.next().get(0).get("title"));
+                    assertTrue(iterator.next().isEmpty());
+                }
             }
         }
     }

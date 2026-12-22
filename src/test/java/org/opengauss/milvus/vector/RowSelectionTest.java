@@ -61,7 +61,7 @@ public class RowSelectionTest {
     private static final int MAX_LOGICAL_ITEMS = 10000;
 
     @Test
-    public void queryFiltersLatestWhileCountIncludesVisibleVersions() {
+    public void queryRanksMatchingVersionsWhileCountIncludesAllMatches() {
         CollectionDefinition collection = partitionedCollection("query_versions");
         VectorSqlStubs.Harness harness = new VectorSqlStubs.Harness().collection(collection)
                 .rowsProvider(item -> item.sql.startsWith("SELECT count(*)")
@@ -91,7 +91,7 @@ public class RowSelectionTest {
     }
 
     @Test
-    public void snapshotAndCursorFilterLatestBeforePagination() {
+    public void snapshotAndCursorFilterBeforeRankingAndPagination() {
         for (long limit : new long[] {3L, -1L}) {
             CollectionDefinition collection = partitionedCollection("iterator_versions");
             VectorSqlStubs.Harness harness = new VectorSqlStubs.Harness().collection(collection);
@@ -102,7 +102,7 @@ public class RowSelectionTest {
                         .partitionNames(Collections.singletonList("p1")).expr("title == 'old'")
                         .outputFields(Collections.emptyList()).limit(limit).offset(1).batchSize(2).build();
                 QueryIteratorFactory.ReadPlan plan = session.run(sql -> factory.plan(sql, request));
-                assertLatestBeforePagination(plan.command());
+                assertFilterBeforeRankingAndPagination(plan.command());
                 assertEquals(Arrays.asList("p1", "old", limit, 1L), plan.parameters());
             }
         }
@@ -111,19 +111,19 @@ public class RowSelectionTest {
     private static VectorSqlStubs.RecordedSql latestCommand(VectorSqlStubs.Harness harness) {
         VectorSqlStubs.RecordedSql command = harness.executed().stream()
                 .filter(item -> item.sql.contains("__version_rank")).findFirst().get();
-        assertLatestBeforePagination(command.sql);
+        assertFilterBeforeRankingAndPagination(command.sql);
         return command;
     }
 
-    private static void assertLatestBeforePagination(String sql) {
+    private static void assertFilterBeforeRankingAndPagination(String sql) {
         assertTrue(sql.contains("row_number() OVER (PARTITION BY \"f100\" ORDER BY \"_og_row_id\" DESC)"));
-        int rank = sql.indexOf(") latest WHERE \"__version_rank\"=1 AND (");
+        int rank = sql.indexOf(") latest WHERE \"__version_rank\"=1");
         int partition = sql.indexOf("\"_og_partition\" IN (?)");
         int visible = sql.indexOf("NOT \"_og_deleted\"");
         assertTrue(visible >= 0 && visible < partition && partition < rank);
-        int filter = sql.indexOf("\"f102\"");
-        assertTrue(filter > rank);
-        assertTrue(sql.indexOf("ORDER BY \"f100\" LIMIT NULLIF(?,-1) OFFSET ?") > filter);
+        int filter = sql.indexOf("\"f102\"", partition);
+        assertTrue(partition < filter && filter < rank);
+        assertTrue(sql.indexOf("ORDER BY \"f100\" LIMIT NULLIF(?,-1) OFFSET ?") > rank);
     }
 
     @Test

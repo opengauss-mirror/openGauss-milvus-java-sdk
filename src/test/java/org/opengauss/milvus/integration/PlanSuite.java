@@ -760,7 +760,9 @@ public final class PlanSuite {
             GetResp get = f.client.get(GetReq.builder().collectionName(f.name).ids(Collections.singletonList(11L))
                                             .outputFields(Collections.singletonList("text")).build());
             equal("new", get.getQueryResults().get(0).getEntity().get("text"), "get latest");
-            ids(f.rows("text == \"old\""));
+            Map<Long, Map<String, Object>> matching = f.rows("text == \"old\"");
+            ids(matching, 11L);
+            equal("old", matching.get(11L).get("text"), "latest matching version");
             ids(f.rows("text == \"new\""), 11L);
             ids(f.rows("id > 0"), 11L, 12L);
             QueryReq count = f.queryRequest("id > 0").outputFields(Collections.singletonList("count(*)")).limit(0)
