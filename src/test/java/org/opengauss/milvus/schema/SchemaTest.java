@@ -40,6 +40,20 @@ public class SchemaTest {
     private static final String MAX_FIELD_NAME = String.join("", Collections.nCopies(63, "a"));
 
     @Test
+    public void varcharRejectsVectorAndArrayParametersBeforeCatalogWrite() {
+        CreateCollectionReq request = request("field_params", DataType.Int64, false);
+        CreateCollectionReq.FieldSchema title = request.getCollectionSchema().getFieldSchemaList().get(2);
+        title.setDimension(7);
+        assertThrows(OpenGaussMilvusException.class, () -> CollectionDefinition.fromRequest(request));
+        title.setDimension(null);
+        title.setMaxCapacity(8);
+        assertThrows(OpenGaussMilvusException.class, () -> CollectionDefinition.fromRequest(request));
+        title.setMaxCapacity(null);
+        title.setElementType(DataType.Int64);
+        assertThrows(OpenGaussMilvusException.class, () -> CollectionDefinition.fromRequest(request));
+    }
+
+    @Test
     public void explicitSchemaLimitsFieldNamesWhilePreservingLongCollectionNames() {
         String collectionName = String.join("", Collections.nCopies(255, "c"));
         CreateCollectionReq request = request(collectionName, DataType.Int64, false);

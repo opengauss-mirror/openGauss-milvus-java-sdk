@@ -233,6 +233,7 @@ public final class FieldDefinition {
 
     private void validateDimension() {
         if (!isVector()) {
+            Checks.require(!parameters.containsKey("dim"), "Only vector fields accept a dimension");
             return;
         }
         if (getType() == DataType.SparseFloatVector) {
@@ -613,6 +614,9 @@ public final class FieldDefinition {
     }
 
     private void validateArray() {
+        Checks.require(getType() == DataType.Array
+                        || (!parameters.containsKey("max_capacity") && getElementType() == null),
+                "Only array fields accept a capacity or element type");
         if (getType() == DataType.Array) {
             Checks.require(
                     java.util.EnumSet.of(
