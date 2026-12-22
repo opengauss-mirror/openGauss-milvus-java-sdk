@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.regex.Pattern;
 
 /**
  * JDBC physical connection settings. Milvus URI and token are not JDBC credentials.
@@ -27,6 +28,9 @@ import java.util.Properties;
  * @since 0.1.0
  */
 public final class JdbcConnectionConfig {
+    private static final Pattern SEARCH_PATH_OPTION =
+            Pattern.compile("(?:^|\\s)(?:-c\\s*|--)search[_-]path=", Pattern.CASE_INSENSITIVE);
+
     /** Default maximum main pool connections per client instance. */
     public static final int DEFAULT_MAX_CONNECTIONS = 16;
 
@@ -65,7 +69,8 @@ public final class JdbcConnectionConfig {
         this.writeOptions = builder.writeOptions;
         validateRootSchema(builder.rootSchema);
         // JDBC resolves search paths (including quoted identifiers and missing schemas).
-        boolean hasPath = driverProperties.containsKey("currentSchema");
+        boolean hasPath = driverProperties.containsKey("currentSchema")
+                || SEARCH_PATH_OPTION.matcher(driverProperties.getProperty("options", "")).find();
         this.rootSchema = builder.rootSchema == null && !hasPath ? "milvus" : builder.rootSchema;
         this.maxConnections = builder.maxConnections;
         this.asyncQueueCapacity = builder.asyncQueueCapacity;

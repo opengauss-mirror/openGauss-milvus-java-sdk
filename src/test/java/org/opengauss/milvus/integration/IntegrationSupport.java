@@ -115,12 +115,16 @@ public final class IntegrationSupport {
      * @return a new connected example client
      */
     public static OpenGaussMilvusClient client() {
+        return clientWithPath("currentSchema", SCHEMA);
+    }
+
+    static OpenGaussMilvusClient clientWithPath(String key, String value) {
         return TestConnections.client(
                 JdbcConnectionConfig.builder()
                         .url(SETTINGS.getProperty("url"))
                         .user(SETTINGS.getProperty("user"))
                         .password(SETTINGS.getProperty("password").toCharArray())
-                        .driverProperty("currentSchema", SCHEMA)
+                        .driverProperty(key, value)
                         .build());
     }
 

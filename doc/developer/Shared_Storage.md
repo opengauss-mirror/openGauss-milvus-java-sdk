@@ -161,4 +161,4 @@ COMMENT ON INDEX milvus._og_data_0123456789abcdef0123456789abcdef_bm25_idx
 
 BM25 索引不支持 MVCC。写事务先取主表 SRE，避免并发写入后同时升级锁。修改主表后锁定语料表 AX，核验归属，再在本事务重建语料和索引。读事务先锁主表，再取语料表 AS。读者可以并行，语料重建会等待正在使用语料的读事务结束。
 
-两个 SDK 须连接同一物理库，使用相同的根 Schema 和对象所有者。建议显式设置 Go 的 `ClientConfig.Schema` 和 Java 的 `rootSchema`。两端默认使用 `milvus`。Java 省略 `rootSchema` 且配置驱动属性 `currentSchema` 时，由数据库通过 `current_schema()` 解析搜索路径。首次部署使用空 Schema，不自动迁移旧开发数据。测试使用独立 Schema。
+两个 SDK 须连接同一物理库，使用相同的根 Schema 和对象所有者。建议显式设置 Go 的 `ClientConfig.Schema` 和 Java 的 `rootSchema`。两端默认使用 `milvus`。Java 省略 `rootSchema` 且通过驱动属性 `currentSchema` 或 `options` 显式指定 `search_path` 时，由数据库通过 `current_schema()` 解析搜索路径。首次部署使用空 Schema，不自动迁移旧开发数据。测试使用独立 Schema。

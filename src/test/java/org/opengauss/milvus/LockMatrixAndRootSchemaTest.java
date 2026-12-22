@@ -57,6 +57,15 @@ public class LockMatrixAndRootSchemaTest {
         JdbcConnectionConfig path = JdbcConnectionConfig.builder().url("jdbc:opengauss://localhost:5432/demo")
                 .driverProperty("currentSchema", "app,public").build();
         org.junit.Assert.assertNull(path.getRootSchema());
+        for (String option : Arrays.asList("-c search_path=tenant", "-csearch_path=tenant",
+                "-c statement_timeout=1000 --search-path=tenant")) {
+            JdbcConnectionConfig.Builder builder = JdbcConnectionConfig.builder().url(omitted.getUrl())
+                    .driverProperty("options", option);
+            org.junit.Assert.assertNull(builder.build().getRootSchema());
+            assertEquals("explicit", builder.rootSchema("explicit").build().getRootSchema());
+        }
+        assertEquals("milvus", JdbcConnectionConfig.builder().url(omitted.getUrl())
+                .driverProperty("options", "-c application_name=search_path=shadow").build().getRootSchema());
 
         String maxAscii = repeat('a', 63);
         for (String valid : Arrays.asList("ro_test", "_internal", "schema$1", "模式_1", maxAscii)) {

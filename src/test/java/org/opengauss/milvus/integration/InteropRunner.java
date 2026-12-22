@@ -185,6 +185,10 @@ public final class InteropRunner {
                 .fieldName("extra").dataType(DataType.Int64).defaultValue(7L).build());
         client.dropCollectionField(DropCollectionFieldReq.builder().collectionName(name).fieldName("extra").build());
         client.createPartition(CreatePartitionReq.builder().collectionName(name).partitionName(PART).build());
+        for (int length : new int[] {63, 64}) {
+            client.createPartition(CreatePartitionReq.builder().collectionName(name)
+                    .partitionName(String.join("", Collections.nCopies(length, "p"))).build());
+        }
         java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<>();
         parameters.put("M", 48);
         parameters.put("efConstruction", 48);

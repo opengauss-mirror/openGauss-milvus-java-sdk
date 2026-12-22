@@ -93,7 +93,7 @@ schema.addField(AddFieldReq.builder().fieldName("counter")
 ## 稀疏向量的坐标与显式零项
 
 - **格式与容量限制**：`SparseFloatVector` 在 Schema 中不设置 `dimension`。写入时传入键为 0 基坐标字符串、值为权重的 JSON 对象（例如 `{"0": 1, "2": -2, "7": 0}`）；搜索时传入 `new SparseFloatVec(SortedMap<Long, Float>)`。
-- **边界约束**：每条稀疏向量最多包含 `16,000` 个条目，支持 `0` 基整数坐标范围 `0..999,999,999`，所有权重必须为有限浮点数（允许正负值）。坐标超出上述范围或包含非有限值会在写入前拒绝。
+- **边界约束**：每条稀疏向量最多包含 `32,768` 个坐标（含显式零），其中最多 `16,000` 个非零项。坐标从 0 起，必须小于共享集合中该字段的实际容量（默认 10 亿），所有权重必须为有限浮点数（允许正负值）。坐标超出上述范围或包含非有限值会在写入前拒绝。
 - **显式零值保留**：SDK 在存储和读取时完整保留输入中的显式零值条目（如上述坐标 `7`）；进行精确 IP 或稀疏检索时，零值项不影响正负内积计算结果。投影读取返回 `SortedMap<Long, Float>`。完整示例见 [`examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java`](../../examples/src/main/java/org/opengauss/milvus/example/ExampleSearch.java)。
 
 ---

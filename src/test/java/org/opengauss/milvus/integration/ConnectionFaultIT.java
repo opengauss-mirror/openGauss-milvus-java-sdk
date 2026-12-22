@@ -49,6 +49,17 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class ConnectionFaultIT {
     @Test
+    public void explicitDriverPathsResolveTheSameRoot() {
+        String name = "driver_path_probe";
+        try (OpenGaussMilvusClient creator = IntegrationSupport.client();
+                OpenGaussMilvusClient reader = IntegrationSupport.clientWithPath(
+                        "options", "-c search_path=" + IntegrationSupport.schemaName())) {
+            creator.createCollection(SchemaTest.request(name, DataType.Int64, false));
+            assertTrue(reader.listCollections().getCollectionNames().contains(name));
+        }
+    }
+
+    @Test
     public void currentSchemaInitializationSharesTheStartupBudget() throws Exception {
         try (Connection raw = IntegrationSupport.observer()) {
             Connection delayed = delayedSchema(raw);
