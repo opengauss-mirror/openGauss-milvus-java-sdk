@@ -4,6 +4,18 @@
 
 开始前请先完成 [安装指南](01_Installation.md) 中的构建步骤，或了解全部支持范围见 [兼容说明](00_API_Compatibility.md)。
 
+## 准备根 Schema
+
+SDK 不会创建根 Schema。未指定根或驱动搜索路径时，默认使用 `milvus`。如果目标数据库中没有这个 Schema，连接初始化可能报 SQLSTATE `3F000`。
+
+下面的示例显式使用专用 Schema。请管理员在 JDBC URL 指向的数据库中为已有的示例账号执行一次以下语句，将 `example_user` 换成实际账号。
+
+```sql
+CREATE SCHEMA example_schema AUTHORIZATION example_user;
+```
+
+已有专用 Schema 时可跳过创建。请确认运行账号具有该 Schema 的 `USAGE` 和 `CREATE` 权限，并使用同一对象所有者运行读写示例。按[安装指南](01_Installation.md#构建并运行公开示例)设置连接环境变量，将 `OPENGAUSS_SCHEMA` 设为 `example_schema` 或实际专用 Schema 名。
+
 ## 完整接入示例
 
 下面的代码演示了独立的端到端流程（读取环境变量中的连接信息，建表并创建 `L2/FLAT` 索引、插入一条记录、按主键读取并做近邻搜索，最后清理集合）：
@@ -46,6 +58,7 @@ public class QuickStart {
         JdbcConnectionConfig config = JdbcConnectionConfig.builder()
                 .url(requiredEnv("OPENGAUSS_JDBC_URL"))
                 .user(requiredEnv("OPENGAUSS_USER"))
+                .rootSchema(requiredEnv("OPENGAUSS_SCHEMA"))
                 .password(requiredEnv("OPENGAUSS_PASSWORD").toCharArray())
                 .build();
 

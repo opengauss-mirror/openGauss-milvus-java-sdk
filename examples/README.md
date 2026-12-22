@@ -4,6 +4,8 @@
 
 ## 编译与运行
 
+先按[准备根 Schema](../doc/developer/01_QuickStart.md#准备根-schema)在目标数据库中创建专用 Schema，确认示例账号有 `USAGE` 和 `CREATE` 权限。将 `OPENGAUSS_SCHEMA` 设为该 Schema 名。若省略此变量，须预建 `milvus` 并授予相同权限。
+
 请先按 [安装指南](../doc/developer/01_Installation.md) 完成 SDK 本地安装与示例编译，再按 [连接管理](../doc/developer/02_Client_Connection.md) 注入 `OPENGAUSS_JDBC_URL`、`OPENGAUSS_USER`、`OPENGAUSS_PASSWORD` 及可选的 `OPENGAUSS_SCHEMA` 环境变量：
 
 ```bash
